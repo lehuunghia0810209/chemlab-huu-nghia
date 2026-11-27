@@ -2,7 +2,7 @@
 
 Viết cho: chủ dự án và người tiếp quản ChemLab sau khi tạm đóng dự án. Ngày 2026-11-27.
 
-> Trạng thái phát hành, SHA, deployment và kết quả kiểm thử production: xem §8 (cập nhật sau khi phát hành).
+> **Đã phát hành 2026-11-27:** commit `0f4cb40` trên `main`, Cloudflare deployment `da5a0309`, kiểm tra trên website thật 30/30 × 3 trình duyệt (§8.2).
 
 ## 1. Tổng quan
 
@@ -101,6 +101,18 @@ Hiệu năng (headless, đồ họa phần mềm, 480 hạt): Chromium 60 fps; F
 
 Ghi chú quy trình: E2E phục vụ `dist` qua `vite preview`, nên phải `npm run build` trước khi chạy; một lượt chạy trên `dist` cũ đã cho 91 lỗi giả và được chạy lại.
 
-### 8.2 Production
+### 8.2 Production (2026-11-27)
 
-(cập nhật sau khi phát hành)
+| Bước | Kết quả |
+|---|---|
+| Tag rollback `chemlab-7.0.0` → `9143b88` | Đã push lên GitHub |
+| `CHEMAI_PUBLIC_APPROVAL` `groq:7.0.0` → `groq:7.1.0` (theo quyết định của chủ dự án), đổi trước khi push | Chỉ biến này đổi (`release/cf-inventory-before.json` / `-after.json`); bản 7.0.0 đang chạy vẫn `access:true` |
+| `git push origin HEAD:main` | SUCCESS, fast-forward `9143b88..0f4cb40`, không force |
+| Cloudflare Pages | SUCCESS, deployment production `da5a0309` = `0f4cb40` (canonical), https://chemlab-edulab.pages.dev |
+| GET `/api/chat` (không gửi câu hỏi) | `release 7.1.0`, `access:true`, `configured:true` |
+| Service worker | `chemlab-7.1.0-access-1` |
+| `node scripts/dlab-prod-smoke.mjs https://chemlab-edulab.pages.dev 7.1.0 … <browser>` | Chromium 30/30 · Firefox 30/30 · WebKit 30/30 |
+
+Kiểm tra trên website thật: trang chủ 200 và version 7.1.0; chỉ một mục Phòng thí nghiệm; ba chế độ; thư viện 42 thí nghiệm, lọc nhóm, tìm không dấu; "Về bàn trống"; Cu²⁺ + I⁻ và KMnO₄ + Fe²⁺ làm qua thanh rót cho kết quả đúng; 2D, 3D; lưu rồi mở lại bàn; bài có hướng dẫn chạy từ trang chọn bài; bài học theo chương trình mở trong trang và nút "Làm trên bàn thí nghiệm" bày dụng cụ; liên kết cũ `#dlab` mở đúng trang và đổi thành `#lab`; tải lại `#lab`; Bảng tuần hoàn, Công cụ, Học tập vẫn mở; 390 px: thanh dưới mở thẳng bàn, không cuộn ngang; 0 lỗi console, 0 request lỗi, không có yêu cầu ChemAI nào ngoài GET. Ảnh: `release/prod-smoke/`.
+
+Rollback: Cloudflare → Deployments → `2ee3d496` (7.0.0, giữ biến `groq:7.0.0` đã cố định) → Rollback; mốc Git: tag `chemlab-7.0.0`. Nếu sau đó deploy lại 7.0.x, đặt biến về `groq:7.0.0` trước.
