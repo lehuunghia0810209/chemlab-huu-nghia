@@ -1,12 +1,14 @@
 // Three.js view of the same simulation state. Lazy-loaded only when the user opens 3D.
 // It never changes chemistry: pointer input is mapped to bench-plane (x, y) and handed to the shared
 // Interaction Controller in dlabApp.js, which issues the same commands as the 2D canvas.
-// Models are procedural (lathe/tube/box geometry, canvas textures) — no downloaded assets.
+// Models are procedural (lathe/tube/box geometry, canvas textures); six are Blender meshes that dress the procedural
+// body once loaded (labwareModels.js) — the procedural geometry stays as pick proxy and as fallback.
 import * as THREE_NS from 'three'
 import { createSceneHost } from '../../three/sceneHost.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { EQUIPMENT, halfWidthAt, innerHeight, levelForVolume } from '../data/equipment.js'
 import { PRECIPITATES, REAGENT_BY_ID, GASES } from '../data/materials.js'
+import { createLabwareModels, placeNail } from './labwareModels.js'
 import { oilBelow } from '../engine/chemistry.js'
 import { isContainer, volumeOf, solidRadiusMM, coatCoverage, byId, GW, GH, cellColor, fieldMean } from '../engine/processes.js'
 
@@ -126,6 +128,10 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
   const color = new THREE.Color()
   const sc = new THREE.Vector3()
 
+  const labware = createLabwareModels(THREE, { high, mat, noPick })
+  // Ids start again at o1 in every lab, experiment or save: a node is reused only for the same kind of object.
+  const nodeKind = o => `${o.type}|${o.stock ? 1 : 0}|${o.reagent || ''}`
+
   // ── Geometry builders ──────────────────────────────────────────────────────
   // Visual half-width: equals the simulation profile, except test tubes get a round bottom.
   function hw(def, y) {
@@ -138,7 +144,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     const pts = [new THREE.Vector2(0, 2 * S)]
     const n = def.shape === 'tube' ? 30 : 24
     for (let i = 0; i <= n; i += 1) {
-      const y = H * i / n
+      const y = def.shape === 'tube' ? H * (i / n) ** 2 : H * i / n // round bottom: rings packed where it curves
       pts.push(new THREE.Vector2(Math.max(0.0001, (hw(def, y) - inset) * S), (y + 2) * S))
     }
     return pts
@@ -254,12 +260,19 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     }
     // Graduations printed at real volume marks. The flask's sloped wall keeps simple ticks
     // (a straight strip would not follow its cone).
-    if (['beaker', 'cylinder'].includes(def.shape) && !o.stock) g.add(graduations(o, def))
+    const proxy = [shell, base, rimRing]
+    if (['beaker', 'cylinder'].includes(def.shape) && !o.stock) {
+      const marks = graduations(o, def)
+      g.add(marks)
+      proxy.push(marks)
+    }
+    g.userData.proxy = proxy // what a Blender model replaces on screen (hidden, still ray-tested)
     if (def.shape === 'cylinder') { // hexagonal foot keeps a tall cylinder from tipping
       const foot = new THREE.Mesh(new THREE.CylinderGeometry(def.w * 0.95 * S, def.w * 1.05 * S, 4 * S, 6), glassMat)
       foot.position.y = 1 * S
       foot.renderOrder = 2
       g.add(foot)
+      proxy.push(foot)
     }
     if (def.shape === 'flask' && !o.stock) {
       for (const mL of [25, 50, 75]) {
@@ -269,6 +282,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
         tick.position.set(-r * 0.35, (y + 2) * S, r * 0.94)
         tick.rotation.y = -0.36
         g.add(tick)
+        proxy.push(tick)
       }
     }
     // Liquid: interior surface clipped by a world-horizontal plane, plus a flat surface disc.
@@ -510,6 +524,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
       nail.rotation.z = Math.PI / 2
       nail.position.y = 0.22
       g.add(nail)
+      g.userData.proxy = [nail]
     }
     else if (r.shape === 'cylinder') {
       const pts = []
@@ -539,6 +554,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     const node = new THREE.Group()
     node.add(g)
     node.userData.id = o.id
+    node.userData.kind = nodeKind(o)
     node.userData.body = g
     if (o.type !== 'solid') {
       g.position.y = -def.h * S / 2 // pivot at mid-height, like the 2D frame
@@ -553,6 +569,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
       node.userData.ring = ring
     }
     scene.add(node)
+    labware.dress(node, o, () => { if (lastState) update(lastState, lastUi) })
     return node
   }
 
@@ -622,6 +639,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
 
   // ── Per-frame update from the shared simulation state ─────────────────────
   let lastState = null
+  let lastUi = {}
   let framed = false
   let lastSel = null
 
@@ -647,6 +665,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
   }
   function update(state, ui = {}) {
     lastState = state
+    lastUi = ui
     if (!framed) { fit(insets?.() || lastInsets, false); framed = true }
     updateWires(state)
     const alive = new Set()
@@ -656,6 +675,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     for (const o of state.objects) {
       alive.add(o.id)
       let node = nodes.get(o.id)
+      if (node && node.userData.kind !== nodeKind(o)) { remove(node); nodes.delete(o.id); node = null }
       if (!node) { node = build(o); nodes.set(o.id, node) }
       const def = EQUIPMENT[o.type]
       xs.push(o.x * S)
@@ -670,6 +690,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
         const coatColor = o.coat?.Ag ? [200, 200, 205] : [190, 90, 50]
         const base = node.userData.body.userData.base
         node.userData.body.userData.mat.color.setRGB(...base.map((v, i) => (v + (coatColor[i] - v) * f) / 255), SRGB)
+        if (node.userData.nail && o.massG > 0) placeNail(node, o, c, f, coatColor)
         continue
       }
       node.position.set(o.x * S, (o.y + def.h / 2) * S, 0)
@@ -938,7 +959,8 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     // The ray meets the beaker wall before the nail inside it, and slips between the two arms of the
     // tongs: pieces of solid come first, and a piece or a thin tool within ~14 px on screen counts as hit.
     const rect = canvas.getBoundingClientRect()
-    const toPx = (x, y) => { v3.set(x * S, y * S, 0).project(camera); return [rect.left + (v3.x + 1) / 2 * rect.width, rect.top + (1 - v3.y) / 2 * rect.height] }
+    const toPx3 = p => { p.project(camera); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] }
+    const toPx = (x, y) => toPx3(v3.set(x * S, y * S, 0))
     const segDist = (a, b) => {
       const [ax, ay] = a
       const [bx, by] = b
@@ -948,10 +970,21 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     let near = null
     let best = 14
     for (const o of objs) {
-      if (!nodes.get(o.id)?.visible || isContainer(o)) continue
+      const node = nodes.get(o.id)
+      if (!node?.visible || isContainer(o)) continue
       if (o.type === 'solid' && (o.holder || !(o.massG > 0))) continue
-      const h = o.type === 'solid' ? 2 * Math.max(1.2, solidRadiusMM(o)) : EQUIPMENT[o.type].h
-      const d = segDist(toPx(o.x, o.y), toPx(o.x, o.y + h)) - (o.type === 'solid' ? 4 : 0) // pieces win ties
+      let a, b
+      if (node.userData.nail) {
+        node.updateMatrixWorld()
+        a = toPx3(node.userData.nail.localToWorld(v3.set(0, 0, 0)))
+        b = toPx3(node.userData.nail.localToWorld(v3.set(0, 0.34, 0)))
+      }
+      else {
+        const h = o.type === 'solid' ? 2 * Math.max(1.2, solidRadiusMM(o)) : EQUIPMENT[o.type].h
+        a = toPx(o.x, o.y)
+        b = toPx(o.x, o.y + h)
+      }
+      const d = segDist(a, b) - (o.type === 'solid' ? 4 : 0) // pieces win ties
       if (d < best) { best = d; near = o.id }
     }
     const id = ids.find(i => obj(i)?.type === 'solid') || near || ids.find(i => !isContainer(obj(i) || {})) || ids[0] || null
@@ -1103,6 +1136,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
       standBaseGeo.dispose()
       standPoleGeo.dispose()
       standArmGeo.dispose()
+      labware.dispose()
       for (const m of shared) { m.map?.dispose(); m.dispose() }
       envTex?.dispose()
       flocTex.dispose()

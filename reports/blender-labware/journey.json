@@ -1,0 +1,114 @@
+{
+ "before": {
+  "picks": {
+   "B": "B B B - B B B B B B B B B B B B",
+   "T": "- T - - N - T - N T T T N T T T",
+   "N": "- nail N - N - nail N - N N - N nail N N",
+   "G": "- G G G G G G G G G G G G G G G",
+   "F": "F F F F - F F - G F F - G F C F",
+   "C": "C C C C C C C F C C C C C C C -"
+  },
+  "nailPick": [
+   "nail",
+   "nail"
+  ],
+  "volBefore": [
+   60,
+   0
+  ],
+  "tilt": 0.96,
+  "volAfter": [
+   46,
+   14
+  ],
+  "poured": true,
+  "nailBeakerMoved": true,
+  "coat": true,
+  "reset": true,
+  "reopened": true,
+  "glb": {},
+  "errors": []
+ },
+ "after": {
+  "picks": {
+   "B": "B B B - B B B B B B B B B B B B",
+   "T": "- T - - N - T - N T T T N T T T",
+   "N": "- nail N - N - nail N - N N - N nail N nail",
+   "G": "G G G G G G G G G G G G G G G G",
+   "F": "F F F F - F F - G F F - G F C F",
+   "C": "C C C C C C C F C C C C C C C -"
+  },
+  "nailPick": [
+   "nail",
+   "nail"
+  ],
+  "volBefore": [
+   60,
+   0
+  ],
+  "tilt": 0.96,
+  "volAfter": [
+   46,
+   14
+  ],
+  "poured": true,
+  "nailBeakerMoved": true,
+  "coat": true,
+  "reset": true,
+  "reopened": true,
+  "glb": {
+   "beaker100": 3,
+   "testTube": 3,
+   "nail": 3,
+   "beaker250": 3,
+   "flask": 4,
+   "cylinder": 3
+  },
+  "errors": []
+ },
+ "blocked": {
+  "picks": {
+   "B": "B B B - B B B B B B B B B B B B",
+   "T": "- T - - N - T - N T T T N T T T",
+   "N": "- N - N - N - N - nail nail N - N N N",
+   "G": "- G G G G G G G G G G G G G G G",
+   "F": "F F F F - F F - G F F - F F C C",
+   "C": "C C C C - C C F F C C C - C C C"
+  },
+  "nailPick": [
+   "nail",
+   "nail"
+  ],
+  "volBefore": [
+   60,
+   0
+  ],
+  "tilt": 0,
+  "volAfter": [
+   60,
+   0
+  ],
+  "poured": false,
+  "nailBeakerMoved": true,
+  "coat": true,
+  "reset": true,
+  "reopened": true,
+  "glb": {
+   "beaker100": 17,
+   "testTube": 14,
+   "nail": 12,
+   "beaker250": 10,
+   "flask": 8,
+   "cylinder": 6
+  },
+  "errors": []
+ },
+ "fpsGPU": {
+  "before": 357.2,
+  "after": 326.4
+ },
+ "fpsSoftware": {
+  "before": 31,
+  "after": 29.5
+ }
+}

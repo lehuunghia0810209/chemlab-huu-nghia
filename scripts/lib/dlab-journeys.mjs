@@ -1309,7 +1309,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
     // Take sodium with the tongs, carry it: over the test tube → red, over the dish → green; the camera holds still.
     await st(page, (L, id) => { L.dispatch({ type: 'pick', tool: id, reagent: 'na', massG: 0.1 }, { record: false, confirmed: true }) }, ids.K)
     const k = await obj(page, ids.K)
-    for (let i = 0, prev = ''; i < 30; i += 1) { const c = JSON.stringify(await cam()); if (c === prev) break; prev = c; await page.waitForTimeout(120) } // orbit damping (inertia) has run out
+    for (let i = 0, prev = [9, 9, 9]; i < 250; i += 1) { const { pos } = await cam(); if (Math.hypot(...pos.map((v, k) => v - prev[k])) < 1e-6) break; prev = pos; await page.waitForTimeout(120) } // orbit damping (inertia) runs out per frame, not per second: a slow machine needs longer
     const c1 = await cam()
     let p = await at3(k.x, k.y + 60)
     await page.mouse.move(p.x, p.y); await page.mouse.down()
