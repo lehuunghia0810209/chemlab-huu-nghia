@@ -299,7 +299,7 @@ export function initDynamicLab(host, opts = {}) {
   // A free spot on the visible part of the bench, nearest the centre first.
   function freeX(type) {
     const w = EQUIPMENT[type]?.w ?? 60
-    const onBench = sim.state.objects.filter(o => o.y < 5 && o.type !== 'solid')
+    const onBench = sim.state.objects.filter(o => (o.y < 5 || o.type === 'burette') && o.type !== 'solid')
     const [x0] = toWorld(view, 30, 0)
     const [x1] = toWorld(view, view.w - 30, 0)
     const spots = []
@@ -321,8 +321,9 @@ export function initDynamicLab(host, opts = {}) {
         return select(r.id)
       }
       const tool = TOOLS.includes(it.type)
-      const r = sim.dispatch({ type: 'add', equipmentType: it.type, x: at?.x ?? freeX(it.type), y: tool && over ? Math.max(0, at.y) : 0 })
-      if (!tool) sim.dispatch({ type: 'move', id: r.id, x: byId(sim.state, r.id).x, y: 0 }, { record: false })
+      const clamped = it.type === 'burette' // stays on its stand, tip above a flask
+      const r = sim.dispatch({ type: 'add', equipmentType: it.type, x: at?.x ?? freeX(it.type), y: clamped ? 110 : tool && over ? Math.max(0, at.y) : 0 })
+      if (!tool && !clamped) sim.dispatch({ type: 'move', id: r.id, x: byId(sim.state, r.id).x, y: 0 }, { record: false })
       return select(r.id)
     }
     const reagent = REAGENT_BY_ID[it.reagent]
@@ -532,7 +533,7 @@ export function initDynamicLab(host, opts = {}) {
       const v = assess(st, { type: 'release', tool: o.id })
       return { id: c.id, ok: v.level !== 'block', reason: v.level === 'block' ? v.reasons[0] : '' }
     }
-    if ((o.type === 'dropper' || o.type === 'pipette') && volumeOf({ contents: o.contents }) > 0) {
+    if (['dropper', 'pipette', 'burette'].includes(o.type) && volumeOf({ contents: o.contents }) > 0) {
       const c = containerAt(st, o.x, o.y - 2) || containerBelow(st, o.x, o.y)
       return c ? { id: c.id, ok: true, reason: '' } : null
     }
@@ -694,7 +695,7 @@ export function initDynamicLab(host, opts = {}) {
   }
 
   function primaryAction(o) {
-    if (o.type === 'dropper' || o.type === 'pipette') return run({ type: 'dispense', tool: o.id, drops: 1 })
+    if (['dropper', 'pipette', 'burette'].includes(o.type)) return run({ type: 'dispense', tool: o.id, drops: 1 })
     if (o.type === 'rod') { const c = containerAt(sim.state, o.x, o.y + 1); if (c) return run({ type: 'stir', id: c.id }) }
     if ((o.type === 'tongs' || o.type === 'spatula') && o.load) return run({ type: 'release', tool: o.id })
     if (o.type === 'burner') return run({ type: 'burner', id: o.id, on: !o.on })
@@ -811,6 +812,10 @@ export function initDynamicLab(host, opts = {}) {
       if (vol > 0) h += `<button type="button" class="dlab-btn" data-act="drop1">Nhỏ 1 giọt</button><button type="button" class="dlab-btn" data-act="drop5">Nhỏ 5 giọt</button><button type="button" class="dlab-btn" data-act="empty">Xả hết</button>`
       h += '</div>'
       if (!under) h += '<p class="dlab-hint">Đưa đầu ống vào dung dịch để hút; đặt phía trên cốc để nhỏ giọt.</p>'
+    }
+    if (o.type === 'burette') {
+      const vol = volumeOf({ contents: o.contents })
+      h += `<dl class="dlab-kv"><dt>Đang chứa</dt><dd>${num(vol, 2)} / ${def.capacityML} mL${o.source ? ` (${esc(o.source)})` : ''}</dd><dt>Vạch đọc</dt><dd>${num(def.capacityML - vol, 2)} mL</dd></dl><p class="dlab-hint">Nạp từ chai hóa chất, rồi mở khóa nhỏ từng giọt xuống bình đặt ngay dưới.</p>`
     }
     if (o.type === 'tongs' || o.type === 'spatula') {
       const solids = REAGENTS.filter(r => r.kind === 'solid' && r.tool === o.type)
@@ -966,7 +971,7 @@ export function initDynamicLab(host, opts = {}) {
       if (v < 0.05) return 'Đang trống'
       return `${num(v, 1)} mL${o.pH != null ? ` · pH ${num(o.pH, 1)}` : ''} · ${num(o.T, 0)} °C`
     }
-    if (o.type === 'dropper' || o.type === 'pipette') { const v = volumeOf({ contents: o.contents }); return v > 0 ? `Đang chứa ${num(v, 2)} mL` : 'Đang trống' }
+    if (['dropper', 'pipette', 'burette'].includes(o.type)) { const v = volumeOf({ contents: o.contents }); return v > 0 ? `Đang chứa ${num(v, 2)} mL` : 'Đang trống' }
     if ((o.type === 'tongs' || o.type === 'spatula') && o.load) { const p = byId(sim.state, o.load.id); return `Đang giữ ${p ? solidName(p) : REAGENT_BY_ID[o.load.reagent].name} · ${num(p ? p.massG : o.load.massG, 3)} g` }
     if (o.type === 'thermometer') return `${num(o.reading ?? 25, 1)} °C`
     if (o.type === 'phMeter') return o.reading == null ? 'Nhúng vào dung dịch để đo' : `pH ${num(o.reading, 2)}`
@@ -998,6 +1003,15 @@ export function initDynamicLab(host, opts = {}) {
       return h
     }
     const wet = targets.filter(c => volumeOf(c) > 0.5)
+    if (o.type === 'burette') {
+      const vol = volumeOf({ contents: o.contents })
+      // Solutions only, and never a second chemical on top of what is already in it.
+      const stock = sim.state.objects.filter(c => c.stock && volumeOf(c) > 0.5 && REAGENT_BY_ID[c.reagent]?.kind === 'solution' && (vol <= 0.05 || c.reagent === o.reagent))
+      const fill = vol < EQUIPMENT.burette.capacityML - 0.05 && stock.length ? `<span class="dlab-bar-label">Nạp từ</span>${sel('from', stock, 'Nạp burette từ')}<button type="button" class="dlab-btn" data-qa="fill">Nạp đầy</button>` : ''
+      if (vol <= 0) return fill || '<span class="dlab-bar-note">Lấy một chai hóa chất để nạp burette.</span>'
+      if (!targets.length) return `<span class="dlab-bar-note">Đặt một bình tam giác hoặc cốc để chuẩn độ.</span>${fill}`
+      return `<span class="dlab-bar-label">Chuẩn vào</span>${sel('to', targets, 'Chuẩn vào')}<button type="button" class="dlab-btn dlab-btn--accent" data-qa="drop1">1 giọt</button><button type="button" class="dlab-btn" data-qa="drop10">10 giọt</button><input type="number" class="dlab-in" data-qa-in="dml" min="0.05" step="0.5" value="1" aria-label="Thể tích xả (mL)"><button type="button" class="dlab-btn" data-qa="dropml">Xả mL</button>${fill}`
+    }
     if (o.type === 'dropper' || o.type === 'pipette') {
       const vol = volumeOf({ contents: o.contents })
       // Sources include reagent bottles: a dropper is filled from the stock bottle (phenolphthalein, HCl…).
@@ -1077,12 +1091,14 @@ export function initDynamicLab(host, opts = {}) {
       const c = byId(sim.state, qa('from'))
       if (c && await run({ type: 'move', id: o.id, x: c.x, y: Math.max(c.y + 3, surfaceY(c) - 10) }) && await run({ type: 'aspirate', tool: o.id, from: c.id, mL: suckML(o) })) ui.suckFrom = { ...ui.suckFrom, [o.id]: c.id }
     }
+    if (act === 'fill' && byId(sim.state, qa('from'))) await run({ type: 'aspirate', tool: o.id, from: qa('from'), mL: EQUIPMENT.burette.capacityML })
     if (act === 'refill') {
       const c = byId(sim.state, ui.suckFrom?.[o.id])
       if (c && await run({ type: 'move', id: o.id, x: c.x, y: Math.max(c.y + 3, surfaceY(c) - 10) })) await run({ type: 'aspirate', tool: o.id, from: c.id, mL: suckML(o) })
     }
     if (['drop1', 'drop5', 'drop10', 'dropml'].includes(act) && t) {
-      const p = above(t)
+      // A burette already standing over the vessel stays where it is clamped.
+      const p = o.type === 'burette' && Math.abs(o.x - t.x) < 2 && o.y >= above(t).y ? o : above(t)
       const cmd = act === 'dropml' ? { mL: Math.max(0.05, Number(qa('dml')) || 0) } : { drops: Number(act.slice(4)) }
       if (await run({ type: 'move', id: o.id, x: p.x, y: p.y })) await run({ type: 'dispense', tool: o.id, ...cmd })
     }
@@ -1438,8 +1454,8 @@ export function initDynamicLab(host, opts = {}) {
       if (r.ok) { made.push(r.id); first ||= r.id }
     }
     for (const t of exp.setup.tools || []) {
-      const { type, y = 0 } = typeof t === 'string' ? { type: t } : t // electrodes and the salt bridge hang above the bench
-      const r = sim.dispatch({ type: 'add', equipmentType: type, x: freeX(type), y }, quiet)
+      const { type, y = 0, over, reagent } = typeof t === 'string' ? { type: t } : t // electrodes, bridge and burette hang above the bench
+      const r = sim.dispatch({ type: 'add', equipmentType: type, x: over != null ? byId(sim.state, made[over]).x : freeX(type), y, reagent }, quiet)
       if (r.ok) { made.push(r.id); first ||= r.id }
     }
     ;(ui.laidOut ||= {})[exp.id] = made

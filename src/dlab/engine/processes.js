@@ -221,6 +221,7 @@ export function addParcel(state, c, parcel, { u = 0, v = 1, T = ROOM_T } = {}) {
   const C2 = liquidHeatCapacity(parcel)
   const pptBefore = { ...c.contents.precipitates }
   const cxBefore = ammineComplexes(c.contents)
+  const carried = Object.entries(parcel.precipitates).filter(([, mol]) => mol > 1e-7)
   const result = mix(c.contents, parcel)
   const Ctot = C1 + C2
   if (Ctot > 0) c.T = (C1 * c.T + C2 * T + result.heatJ) / Ctot
@@ -231,13 +232,14 @@ export function addParcel(state, c, parcel, { u = 0, v = 1, T = ROOM_T } = {}) {
     noteOnce(state, `neutral-${c.id}`, weak ? `Phản ứng axit – bazơ trong ${label(c)}, tỏa nhiệt.` : `Phản ứng trung hòa trong ${label(c)}: H⁺ + OH⁻ → H₂O, tỏa nhiệt.`)
   }
   redoxNotes(state, c, result.formed)
+  for (const [key, mol] of carried) spawnParticles(state, c, key, mol, u, v)
   for (const [key, mol] of Object.entries(result.formed)) {
     spawnParticles(state, c, key, mol, u, v)
     noteOnce(state, `ppt-${key}-${c.id}`, `Xuất hiện kết tủa ${PRECIPITATES[key].formula} (${PRECIPITATES[key].name}) trong ${label(c)}.`)
   }
   ammineNotes(state, c, pptBefore, cxBefore)
   complexNotes(state, c)
-  trimParticles(c) // a precipitate that redissolved (in NH₃ or acid) leaves no grains behind
+  dissolveParticles(state, c) // a precipitate that redissolved (in NH₃ or acid) leaves no grains behind
   injectTracer(state, c, u, v, Math.max(0.2, addVol))
   refreshDerived(c)
   overflow(state, c)
@@ -249,6 +251,7 @@ function overflow(state, c) {
   const vol = volumeOf(c)
   if (vol > cap + 1e-9) {
     spill(state, withdraw(c.contents, vol - cap, settledFraction(c)))
+    trimParticles(c)
     noteOnce(state, `overflow-${c.id}-${Math.floor(state.t)}`, `${label(c)} bị tràn: chất lỏng chảy ra bàn.`, 'warn')
     refreshDerived(c)
   }
@@ -279,7 +282,7 @@ function spawnParticles(state, c, key, mol, u, v) {
   const n = Math.min(60, Math.max(1, Math.round(mol / PARTICLE_MOL)))
   for (let i = 0; i < n && c.vis.parts.length < MAX_PARTICLES; i += 1) {
     // Grains appear as a cloud along the plume of the added reagent, not on one line.
-    c.vis.parts.push({ key, u: Math.max(-0.95, Math.min(0.95, u + (rand(state) - 0.5) * 1.1)), v: Math.max(0.02, v - rand(state) * 0.55), settled: false, s: 0.6 + rand(state) * 0.8 })
+    c.vis.parts.push({ key, u: Math.max(-0.95, Math.min(0.95, u + (rand(state) - 0.5) * 1.1)), v: Math.max(0.02, v - rand(state) * 0.55), settled: false, s: 0.6 + rand(state) * 0.8, t: state.t })
   }
 }
 
@@ -295,6 +298,7 @@ export function damage(state, o, level, reason) {
     for (const s of state.objects) if (s.type === 'solid' && s.in === o.id) { s.in = null; s.y = 0 }
     o.vis.parts = []
     o.vis.bubbles = []
+    o.vis.ghosts = []
     refreshDerived(o)
   }
 }
@@ -312,28 +316,41 @@ export function takeFrom(state, from, mL) {
   if (isContainer(from)) {
     const removedPpt = Object.values(parcel.precipitates).reduce((s, v) => s + v, 0)
     if (removedPpt > 0) trimParticles(from)
+    if (volumeOf(from) <= 0.02) { from.vis.ghosts = []; from.vis.bubbles = [] } // an emptied vessel keeps no effects
     refreshDerived(from)
   }
   return parcel
 }
 
+// Grains removed by dissolution are kept for about a second as "ghosts" so the eye can follow them going into
+// solution (visual only: they carry no substance). Pouring out or spilling uses trimParticles and leaves none.
+function dissolveParticles(state, c) {
+  const removed = trimParticles(c)
+  if (removed.length) c.vis.ghosts = [...(c.vis.ghosts || []), ...removed.map(p => ({ ...p, gone: state.t }))].slice(-60)
+}
+
+// A trace of precipitate still shows one grain; none at all shows none.
+const grainsFor = mol => (mol > 1e-7 ? Math.max(1, Math.round(mol / PARTICLE_MOL)) : 0)
+
 function trimParticles(c) {
+  const removed = []
   const total = Object.values(c.contents.precipitates).reduce((s, v) => s + v, 0)
   const keys = new Set(c.vis.parts.map(p => p.key))
   for (const key of keys) {
-    const target = Math.round((c.contents.precipitates[key] || 0) / PARTICLE_MOL)
+    const target = grainsFor(c.contents.precipitates[key])
     let have = c.vis.parts.filter(p => p.key === key).length
     while (have > target) {
       const idx = c.vis.parts.findIndex(p => p.key === key && !p.settled)
-      c.vis.parts.splice(idx >= 0 ? idx : c.vis.parts.findLastIndex(p => p.key === key), 1)
+      removed.push(...c.vis.parts.splice(idx >= 0 ? idx : c.vis.parts.findLastIndex(p => p.key === key), 1))
       have -= 1
     }
   }
-  const cap = Math.min(MAX_PARTICLES, Math.round(total / PARTICLE_MOL))
+  const cap = Math.min(MAX_PARTICLES, Math.max(grainsFor(total), Object.values(c.contents.precipitates).filter(v => grainsFor(v)).length))
   while (c.vis.parts.length > cap) {
     const idx = c.vis.parts.findIndex(p => !p.settled)
-    c.vis.parts.splice(idx >= 0 ? idx : c.vis.parts.length - 1, 1)
+    removed.push(...c.vis.parts.splice(idx >= 0 ? idx : c.vis.parts.length - 1, 1))
   }
+  return removed
 }
 
 // Share of a metal (dissolved + precipitated) held as ammine complexes, from the engine's speciation.
@@ -618,6 +635,8 @@ function stepKinetics(state, s, c, h, rad, level) {
     for (const [ion, n] of Object.entries(rule.consumes || {})) c.contents.ions[ion] -= n * xi
     for (const [ion, n] of Object.entries(rule.gives || {})) c.contents.ions[ion] = (c.contents.ions[ion] || 0) + n * xi
     for (const [metal, n] of Object.entries(rule.deposit || {})) s.coat[metal] = (s.coat[metal] || 0) + n * xi
+    // How far up the piece the solution has reacted with it (mm above its lower end): copper is never drawn higher.
+    if (rule.deposit && xi > 0) s.coatTop = Math.max(s.coatTop || 0, surfaceY(c) - c.y - s.ly)
     const Ctot = liquidHeatCapacity(c.contents) + EQUIPMENT[c.type].glassMassG * GLASS_CP
     if (Ctot > 0) c.T += -rule.dH * xi / Ctot
     const u = s.lx / Math.max(1, halfWidthAt(EQUIPMENT[c.type], 0))
@@ -659,6 +678,14 @@ function stepKinetics(state, s, c, h, rad, level) {
       }
     }
   }
+}
+
+// Where bubbles appear: at a solid carbonate that is reacting, else near where a reagent has just entered, else spread.
+function gasOrigin(state, c, ru, rv) {
+  const solid = state.objects.find(s => s.type === 'solid' && s.in === c.id && s.massG > 0 && /co3/i.test(s.reagent))
+  if (solid) return [solid.lx / Math.max(1, halfWidthAt(EQUIPMENT[c.type], 0)) + ru * 0.2, rv * 0.15]
+  if (c.lastSource && state.t - (c.vis.lastInject ?? -99) < 2) return [c.lastSource.u + ru * 0.35, rv]
+  return [ru, rv]
 }
 
 function emitBubbles(state, c, gas, mol, u, v) {
@@ -808,6 +835,7 @@ export function stepContainer(state, c, h) {
   }
   if (c.condition === 'CRACKED' && volumeOf(c) > 0) {
     spill(state, withdraw(c.contents, Math.min(volumeOf(c), 0.25 * h), settledFraction(c)))
+    trimParticles(c)
     c.dirty = true
   }
   // CO₂ escapes when H₂CO₃* exceeds its 1 atm solubility (effervescence).
@@ -820,7 +848,8 @@ export function stepContainer(state, c, h) {
       const dn = Math.min((h2co3 - sat) * V * (1 - Math.exp(-h * (2 + 4 * vis.stir))), c.contents.ions.CO3)
       c.contents.ions.CO3 -= dn
       releaseGas(state, c, 'CO2', dn)
-      emitBubbles(state, c, 'CO2', dn, (rand(state) - 0.5) * 1.6, rand(state) * 0.6)
+      const [u, v] = gasOrigin(state, c, (rand(state) - 0.5) * 1.6, rand(state) * 0.6)
+      emitBubbles(state, c, 'CO2', dn, u, v)
       c.dirty = true
       if (dn > 1e-7) { c.activeReactions.co2 = state.t; noteOnce(state, `co2-${c.id}`, `Sủi bọt khí CO₂ không màu trong ${label(c)}.`) }
     }
@@ -884,7 +913,7 @@ export function stepContainer(state, c, h) {
       noteOnce(state, `ppt-${key}-${c.id}`, `Xuất hiện kết tủa ${PRECIPITATES[key].formula} (${PRECIPITATES[key].name}) trong ${label(c)}.`)
     }
     refreshDerived(c)
-    trimParticles(c)
+    dissolveParticles(state, c)
     c.dirty = false
   }
   stepVisual(state, c, h)
@@ -984,6 +1013,7 @@ function stepVisual(state, c, h) {
     b.r *= 1 + 0.06 * h
   }
   vis.bubbles = vis.bubbles.filter(b => b.v < 1)
+  if (vis.ghosts?.length) vis.ghosts = vis.ghosts.filter(g => state.t - g.gone < 1.2)
   // Remember what is shown so a new episode starts from the visible colour.
   if (vis.target) {
     const acc = [0, 0, 0, 0]
@@ -1093,6 +1123,7 @@ function stepLitmus(state, o, h) {
 export function stepDrops(state, h) {
   const keep = []
   for (const d of state.drops) {
+    if (d.wait > 0) { d.wait -= h; keep.push(d); continue } // still in the burette tip
     d.vy -= 9810 * h
     d.y += d.vy * h * 0.12
     // The receiving vessel is fixed when the drop leaves the tip (it may fall deep into a narrow tube).

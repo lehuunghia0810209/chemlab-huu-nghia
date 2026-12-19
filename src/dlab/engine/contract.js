@@ -62,7 +62,7 @@ export function contractProblems(state, cmd) {
   const ref = f => byId(cmd[f])
   if (cmd.type === 'add') {
     if (!Object.hasOwn(EQUIPMENT, cmd.equipmentType)) out.push(`Không có dụng cụ loại ${cmd.equipmentType}.`)
-    else if (cmd.equipmentType === 'bottle' && cmd.reagent != null && !SOLUTION.includes(REAGENT_BY_ID[cmd.reagent]?.kind)) out.push(`Không có dung dịch/chất lỏng "${cmd.reagent}" để đựng trong chai.`)
+    else if ((cmd.equipmentType === 'bottle' || cmd.equipmentType === 'burette') && cmd.reagent != null && !SOLUTION.includes(REAGENT_BY_ID[cmd.reagent]?.kind)) out.push(`Không có dung dịch/chất lỏng "${cmd.reagent}" để đựng trong chai.`)
   }
   if (cmd.type === 'pick' && ref('tool')?.load) out.push('Dụng cụ đang giữ một chất rắn: thả xuống trước khi lấy chất khác.')
   if (cmd.type === 'grab' && ref('id') && ref('id').type !== 'solid') out.push('Chỉ gắp được mẩu chất rắn.')

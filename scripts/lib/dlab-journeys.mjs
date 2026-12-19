@@ -1526,7 +1526,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
     if (e.equation !== '—') await card.locator('.dlab-exp-eq', { hasText: e.equation.split(';')[0].trim() }).waitFor()
     await card.getByRole('button', { name: 'Bày dụng cụ' }).click()
     const laid = await st(page, L => L.state.objects.map(o => ({ id: o.id, type: o.type, reagent: o.reagent || null, x: o.x, y: o.y, w: L.equipmentWidth?.(o.type) ?? null })))
-    const TOOLS = new Set(['bottle', 'tongs', 'spatula', 'electrodes', 'power', 'bridge', 'voltmeter'])
+    const TOOLS = new Set(['bottle', 'tongs', 'spatula', 'electrodes', 'power', 'bridge', 'voltmeter', 'burette'])
     const vessels = laid.filter(o => !TOOLS.has(o.type)).map(o => o.id)
     const tools = Object.fromEntries(laid.filter(o => TOOLS.has(o.type) && o.type !== 'bottle').map(o => [o.type, o.id]))
     const bottle = Object.fromEntries(laid.filter(o => o.type === 'bottle').map(o => [o.reagent, o.id]))
@@ -1545,6 +1545,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
     for (const s of e.steps) {
       const a = s.act
       if (a.pour) { await pourUI(page, bottle[a.pour], vessels[a.to], a.mL); continue }
+      if (a.titrate) { await select(page, tools.burette); await page.locator('[data-qa-in="to"]').selectOption(vessels[a.to]); await page.locator('[data-qa-in="dml"]').fill(String(a.titrate)); await page.locator('.dlab-actionbar [data-qa="dropml"]').click(); continue }
       if (a.drops) { await select(page, bottle[a.drops]); await page.locator('[data-qa-in="to"]').selectOption(vessels[a.to]); await page.locator('.dlab-actionbar [data-qa="drops"]').click(); continue }
       if (a.dip != null) { // the "Nhúng bằng thông số" control in Chi tiết (keyboard alternative to dragging)
         await select(page, tools.electrodes); await showDetails(page)

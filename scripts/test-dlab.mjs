@@ -1585,11 +1585,13 @@ function runExperiment(e, seed) {
   const l = lab(seed)
   const ids = e.setup.vessels.map((v, i) => { const o = l.put(v.type, 250 + i * 140, { y: 0 }); for (const [r, mL] of v.fill) l.fill(o, r, mL); return o.id })
   const tools = {}
-  ;(e.setup.tools || []).map(t => (typeof t === 'string' ? { type: t, y: t === 'tongs' || t === 'spatula' ? 160 : 0 } : t)).forEach((t, i) => { tools[t.type] = l.put(t.type, 80 + i * 30 + (t.type === 'electrodes' ? 600 : 0), { y: t.y }) })
+  ;(e.setup.tools || []).filter(t => t.over == null).map(t => (typeof t === 'string' ? { type: t, y: t === 'tongs' || t === 'spatula' ? 160 : 0 } : t)).forEach((t, i) => { tools[t.type] = l.put(t.type, 80 + i * 30 + (t.type === 'electrodes' ? 600 : 0), { y: t.y }) })
+  for (const t of (e.setup.tools || []).filter(t => t.over != null)) tools[t.type] = l.put(t.type, byId(l.s(), ids[t.over]).x, { y: t.y, reagent: t.reagent })
   const ok = (r, what) => assert.equal(r.outcome, 'APPLIED', `${e.id}: ${what}`)
   for (const s of e.steps) {
     const a = s.act
     if (a.pour) ok(l.sim.dispatch({ type: 'addReagentTo', id: ids[a.to], reagent: a.pour, mL: a.mL }, { record: false }), s.text)
+    else if (a.titrate) ok(l.sim.dispatch({ type: 'dispense', tool: tools.burette.id, mL: a.titrate }, { record: false }), s.text)
     else if (a.drops) ok(l.sim.dispatch({ type: 'addReagentTo', id: ids[a.to], reagent: a.drops, mL: 3 * EQUIPMENT.dropper.dropML }, { record: false }), s.text) // the bottle's "Nhỏ 3 giọt"
     else if (a.dip != null) { const v = byId(l.s(), ids[a.dip]); ok(l.sim.dispatch({ type: 'move', id: tools.electrodes.id, x: v.x, y: Math.max(v.y + 3, surfaceY(v) - a.mm) }, { record: false }), s.text) }
     else if (a.power != null) {
@@ -1605,7 +1607,7 @@ function runExperiment(e, seed) {
       ok(l.sim.dispatch({ type: 'pick', tool: tool.id, reagent: a.solid, massG: a.massG }, { confirmed: true, record: false }), `${e.id}: pick`)
       ok(l.sim.dispatch({ type: 'release', tool: tool.id }, { confirmed: true, record: false }), s.text)
     }
-    l.sim.runFor(a.solid ? (REAGENT_BY_ID[a.solid].tool === 'spatula' ? 180 : 30) : a.power != null ? 90 : 0.3)
+    l.sim.runFor(a.solid ? (REAGENT_BY_ID[a.solid].tool === 'spatula' ? 180 : 30) : a.power != null ? 90 : a.titrate ? 1 : 0.3) // burette drops take ≈ 0,4 s to fall
   }
   return { l, ids, tools }
 }

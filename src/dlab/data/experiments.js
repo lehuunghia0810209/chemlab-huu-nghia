@@ -216,17 +216,17 @@ export const EXPERIMENTS = [
     id: 'exp-phenolphthalein-endpoint', group: 'acid-base', grade: 'Hóa học 11', difficulty: 'Cơ bản', safetyLevel: 'Trung bình', keywords: ['phenolphtalein', 'chất chỉ thị', 'trung hòa', 'chuẩn độ'],
     title: 'Phenolphtalein báo điểm kết thúc trung hòa',
     objective: 'Dùng phenolphtalein (không màu dưới pH 8,2, hồng trên khoảng 8,2–10) để nhận biết khi kiềm đã hết.',
-    equipment: ['Cốc thủy tinh 100 mL', 'Chai phenolphtalein', 'Chai HCl 0,5 M'], chemicals: ['NaOH 0,5 M', 'Phenolphtalein', 'HCl 0,5 M'],
+    equipment: ['Bình tam giác 100 mL', 'Burette 25 mL', 'Chai phenolphtalein', 'Chai HCl 0,5 M'], chemicals: ['NaOH 0,5 M', 'Phenolphtalein', 'HCl 0,5 M'],
     conditions: '25 °C; chất chỉ thị pha trong etanol, lượng nhỏ (etanol < 10 %).',
-    setup: { vessels: [{ type: 'beaker100', fill: [['naoh', 10]] }], bottles: ['phenolphthalein', 'hcl'] },
+    setup: { vessels: [{ type: 'flask', fill: [['naoh', 10]] }], bottles: ['phenolphthalein', 'hcl'], tools: [{ type: 'burette', y: 105, over: 0, reagent: 'hcl' }] },
     steps: [
-      { text: 'Nhỏ 3 giọt phenolphtalein vào cốc NaOH (dung dịch hồng).', act: { drops: 'phenolphthalein', to: 0 } },
-      { text: 'Rót 5 mL HCl (vẫn còn kiềm dư: vẫn hồng).', act: { pour: 'hcl', to: 0, mL: 5 } },
-      { text: 'Rót thêm 6 mL HCl (hết kiềm: mất màu hồng).', act: { pour: 'hcl', to: 0, mL: 6 } }
+      { text: 'Nhỏ 3 giọt phenolphtalein vào bình NaOH (dung dịch hồng).', act: { drops: 'phenolphthalein', to: 0 } },
+      { text: 'Xả 5 mL HCl từ burette (vẫn còn kiềm dư: vẫn hồng).', act: { titrate: 5, to: 0 } },
+      { text: 'Xả thêm 6 mL HCl (hết kiềm: mất màu hồng). Muốn tìm đúng điểm kết thúc, xả từng giọt ở gần 10 mL.', act: { titrate: 6, to: 0 } }
     ],
     phenomena: 'Dung dịch hồng khi kiềm còn dư, mất màu khi đã đủ hoặc dư axit.',
     equation: 'H⁺ + OH⁻ → H₂O',
-    explanation: 'Phenolphtalein đổi màu trong khoảng pH 8,2–10. Khi kiềm còn dư (pH > 12) dung dịch hồng; khi axit đủ hoặc dư, pH xuống dưới 8,2 nên mất màu.',
+    explanation: 'Phenolphtalein đổi màu trong khoảng pH 8,2–10. Khi kiềm còn dư (pH > 12) dung dịch hồng; khi axit đủ hoặc dư, pH xuống dưới 8,2 nên mất màu. Điểm tương đương là lúc số mol H⁺ vừa bằng OH⁻ (10 mL); điểm kết thúc là lúc mắt thấy chỉ thị đổi màu (pH ≈ 8,2), hai điểm rất gần nhưng không phải một.',
     safety: 'Phenolphtalein bị xếp loại nghi gây ung thư: tránh dính da. HCl, NaOH ăn mòn.',
     processRefs: ['neutralisation', 'indicators'], expect: [{ vessel: 0, key: 'neutral' }], expectState: [{ vessel: 0, pH: [1.5, 1.8], indicator: ['phenolphthalein', 'không màu'] }],
     references: ['Khoảng chuyển màu: Harris, Quantitative Chemical Analysis'], tests: ['neutralisation: equivalence, excess and heat', 'experiment library: every experiment runs on the engine']
@@ -235,13 +235,13 @@ export const EXPERIMENTS = [
     id: 'exp-weak-acid-titration', group: 'acid-base', grade: 'Hóa học 11', difficulty: 'Nâng cao', safetyLevel: 'Trung bình', keywords: ['chuẩn độ', 'axit yếu', 'CH3COOH', 'điểm tương đương', 'đệm'],
     title: 'Trung hòa axit yếu: điểm vừa đủ có pH lớn hơn 7',
     objective: 'Thấy khi trung hòa CH₃COOH bằng NaOH, nửa chừng pH = pKa và lúc vừa đủ pH ≈ 9,1, không phải 7.',
-    equipment: ['Cốc thủy tinh 100 mL', 'Chai NaOH 0,5 M', 'Chai phenolphtalein'], chemicals: ['CH₃COOH 1 M', 'NaOH 0,5 M', 'Phenolphtalein'],
+    equipment: ['Bình tam giác 100 mL', 'Burette 25 mL', 'Chai NaOH 0,5 M', 'Chai phenolphtalein'], chemicals: ['CH₃COOH 1 M', 'NaOH 0,5 M', 'Phenolphtalein'],
     conditions: '25 °C; Ka(CH₃COOH) = 1,75·10⁻⁵.',
-    setup: { vessels: [{ type: 'beaker100', fill: [['ch3cooh', 10]] }], bottles: ['naoh', 'phenolphthalein'] },
+    setup: { vessels: [{ type: 'flask', fill: [['ch3cooh', 10]] }], bottles: ['naoh', 'phenolphthalein'], tools: [{ type: 'burette', y: 105, over: 0, reagent: 'naoh' }] },
     steps: [
-      { text: 'Nhỏ 3 giọt phenolphtalein vào cốc CH₃COOH.', act: { drops: 'phenolphthalein', to: 0 } },
-      { text: 'Rót 10 mL NaOH (trung hòa một nửa: pH ≈ 4,8 = pKa, không màu).', act: { pour: 'naoh', to: 0, mL: 10 } },
-      { text: 'Rót thêm 10 mL NaOH (vừa đủ: pH ≈ 9,1, hồng nhạt).', act: { pour: 'naoh', to: 0, mL: 10 } }
+      { text: 'Nhỏ 3 giọt phenolphtalein vào bình CH₃COOH.', act: { drops: 'phenolphthalein', to: 0 } },
+      { text: 'Xả 10 mL NaOH từ burette (trung hòa một nửa: pH ≈ 4,8 = pKa, không màu).', act: { titrate: 10, to: 0 } },
+      { text: 'Xả thêm 10 mL NaOH (vừa đủ: pH ≈ 9,1, hồng nhạt).', act: { titrate: 10, to: 0 } }
     ],
     phenomena: 'Không màu ở giữa chừng (pH ≈ 4,8); hồng nhạt khi vừa đủ (pH ≈ 9,1).',
     equation: 'CH₃COOH + OH⁻ → CH₃COO⁻ + H₂O; CH₃COO⁻ + H₂O ⇌ CH₃COOH + OH⁻',

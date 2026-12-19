@@ -1,4 +1,4 @@
-"""ChemLab labware (Blender 5.x): 100/250 mL beakers, test tube, 100 mL flask, 50 mL cylinder, iron nail → .blend + GLBs (+ optional PNG stills).
+"""ChemLab labware (Blender 4.x/5.x): 100/250 mL beakers, test tube, 100 mL flask, 50 mL cylinder, iron nail, 25 mL burette, 10 mL pipette → .blend + GLBs (+ optional PNG stills).
 
   blender -b --factory-startup --python-exit-code 1 -P blender/build_labware.py [-- --png <dir>]
 
@@ -88,6 +88,78 @@ def lathe(profile, seg, shape=None):
     return verts, faces
 
 
+def lathe_loop(profile, seg, shape=None):
+    """Revolve a closed (r, z) loop (all r > 0) around Z into a watertight torus-topology mesh."""
+    verts, rings = [], []
+    for r, z in profile:
+        assert r > 1e-6, f'lathe_loop requires r > 0, got {r} at z={z}'
+        rings.append(list(range(len(verts), len(verts) + seg)))
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            p = (r * math.cos(a), r * math.sin(a), z)
+            verts.append(shape(*p) if shape else p)
+    faces = []
+    for A, B in zip(rings, rings[1:] + [rings[0]]):
+        for i in range(seg):
+            j = (i + 1) % seg
+            faces.append([A[i], A[j], B[j], B[i]])
+    return verts, faces
+
+
+def merge_parts(parts):
+    verts, faces = [], []
+    for pv, pf in parts:
+        base = len(verts)
+        verts.extend(pv)
+        faces.extend([[base + i for i in f] for f in pf])
+    return verts, faces
+
+
+def rot_z_to_x(verts, faces, cx=0.0, cy=0.0, cz=0.0):
+    return [(z + cx, y + cy, -x + cz) for x, y, z in verts], faces
+
+
+def rot_z_to_y(verts, faces, cx=0.0, cy=0.0, cz=0.0):
+    return [(x + cx, z + cy, -y + cz) for x, y, z in verts], faces
+
+
+def loft_closed(sections):
+    """Loft a sequence of K-point cross-sections into a watertight closed mesh with capped ends."""
+    k = len(sections[0])
+    verts, faces = [], []
+    for sec in sections:
+        assert len(sec) == k
+        verts.extend(sec)
+    for m in range(len(sections) - 1):
+        a, b = m * k, (m + 1) * k
+        for i in range(k):
+            j = (i + 1) % k
+            faces.append([a + i, a + j, b + j, b + i])
+    if k == 4:
+        b = (len(sections) - 1) * 4
+        faces.append([3, 2, 1, 0])
+        faces.append([b, b + 1, b + 2, b + 3])
+    else:
+        for idx, rev in ((0, True), (len(sections) - 1, False)):
+            base = idx * k
+            c = tuple(sum(p[d] for p in sections[idx]) / k for d in range(3))
+            ci = len(verts)
+            verts.append(c)
+            for i in range(k):
+                j = (i + 1) % k
+                faces.append([ci, base + j, base + i] if rev else [ci, base + i, base + j])
+    return verts, faces
+
+
+def make_knurl(z0, z1, lobes=8, depth=0.05):
+    def knurl(x, y, z):
+        if z0 <= z <= z1:
+            k = 1.0 + depth * math.cos(lobes * math.atan2(y, x))
+            return (x * k, y * k, z)
+        return (x, y, z)
+    return knurl
+
+
 def arc(cx, cz, r, a0, a1, n):
     return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), cz + r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
 
@@ -120,43 +192,46 @@ def wrap_cone(r_at_z, slope):
     return wrap
 
 
-def enamel_scale(prefix, coll, mats, wrap, bars, labels, grow=0.32, text_offset=0.12, min_seg=1):
+def enamel_layer(name, coll, mat, wrap, bars, labels, g, lift, text_offset=0.12, min_seg=1, res=3):
+    """Single enamel markings sheet wrapped on an outer wall. Arc position s (mm) runs left → right from front (−Y)."""
+    verts, faces = [], []
+    for s0, s1, z, h in bars:
+        n = max(min_seg, round((s1 - s0) / 2.2))
+        base = len(verts)
+        for i in range(n + 1):
+            s = s0 - g + (s1 - s0 + 2 * g) * i / n
+            verts.extend([wrap(s, z - h / 2 - g, lift), wrap(s, z + h / 2 + g, lift)])
+        faces.extend([(base + 2 * i, base + 2 * i + 2, base + 2 * i + 3, base + 2 * i + 1) for i in range(n)])
+    for body, s, z, size in labels:
+        cu = bpy.data.curves.new('txt', 'FONT')
+        cu.body, cu.size, cu.align_y, cu.resolution_u, cu.offset = body, size, 'CENTER', res, text_offset + g
+        ob = bpy.data.objects.new('txt', cu)
+        bpy.context.scene.collection.objects.link(ob)
+        bpy.context.view_layer.update()
+        me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+        base = len(verts)
+        verts.extend([wrap(s + v.co.x, z + v.co.y, lift) for v in me.vertices])
+        faces.extend([[base + i for i in p.vertices] for p in me.polygons])
+        bpy.data.objects.remove(ob)
+    ob = add_object(name, coll, verts, faces, mat)
+    # from_pydata/recalc leave flat sheets with arbitrary facing: turn every face outwards.
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    for f in bm.faces:
+        f.normal_update()
+        c = f.calc_center_median()
+        if f.normal.dot(Vector((c.x, c.y, 0))) < 0:
+            f.normal_flip()
+    bm.to_mesh(ob.data)
+    bm.free()
+    return ob
+
+
+def enamel_scale(prefix, coll, mats, wrap, bars, labels, grow=0.32, text_offset=0.12, min_seg=1, res=3):
     """Enamel scale + halo wrapped on an outer wall. Arc position s (mm) runs left → right seen from the front (−Y)."""
-    def layer(suffix, g, lift, mat):
-        verts, faces = [], []
-        for s0, s1, z, h in bars:
-            n = max(min_seg, round((s1 - s0) / 2.2))
-            base = len(verts)
-            for i in range(n + 1):
-                s = s0 - g + (s1 - s0 + 2 * g) * i / n
-                verts.extend([wrap(s, z - h / 2 - g, lift), wrap(s, z + h / 2 + g, lift)])
-            faces.extend([(base + 2 * i, base + 2 * i + 2, base + 2 * i + 3, base + 2 * i + 1) for i in range(n)])
-        for body, s, z, size in labels:
-            cu = bpy.data.curves.new('txt', 'FONT')
-            cu.body, cu.size, cu.align_y, cu.resolution_u, cu.offset = body, size, 'CENTER', 3, text_offset + g
-            ob = bpy.data.objects.new('txt', cu)
-            bpy.context.scene.collection.objects.link(ob)
-            bpy.context.view_layer.update()
-            me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-            base = len(verts)
-            verts.extend([wrap(s + v.co.x, z + v.co.y, lift) for v in me.vertices])
-            faces.extend([[base + i for i in p.vertices] for p in me.polygons])
-            bpy.data.objects.remove(ob)
-        ob = add_object(f'{prefix}{suffix}', coll, verts, faces, mat)
-        # from_pydata/recalc leave flat sheets with arbitrary facing: turn every face outwards.
-        bm = bmesh.new()
-        bm.from_mesh(ob.data)
-        for f in bm.faces:
-            f.normal_update()
-            c = f.calc_center_median()
-            if f.normal.dot(Vector((c.x, c.y, 0))) < 0:
-                f.normal_flip()
-        bm.to_mesh(ob.data)
-        bm.free()
-        return ob
     # Dark figures on a thin white edge read against the bright wall, the grey bench and any solution colour.
-    layer('Halo', grow, 0.12, mats['halo'])
-    layer('Marks', 0, 0.2, mats['ink'])
+    enamel_layer(f'{prefix}Halo', coll, mats['halo'], wrap, bars, labels, grow, 0.12, text_offset, min_seg, res)
+    enamel_layer(f'{prefix}Marks', coll, mats['ink'], wrap, bars, labels, 0, 0.2, text_offset, min_seg, res)
 
 
 def beaker(prefix, spec, major_step, coll, mats):
@@ -309,6 +384,180 @@ def nail(coll, mats):
     return ob
 
 
+def burette(coll, mats):
+    """25 mL burette (origin at outlet tip z=0, total height 220 mm, linear scale z = 205 - 6*V)."""
+    r_in, r_out, z_tap, z_clamp = 7.3, 8.5, 32.0, 190.0
+
+    # 1. buretteGlass: drawn-out tip (0..25), stopcock barrel at z=32, graduated tube (55..205), flared top at 220.
+    v_profile = [
+        (1.15, 0.0), (1.45, 0.35), (1.75, 5.0), (2.3, 12.0), (3.15, 19.0), (4.0, 24.5),
+        (4.1, 28.0), (2.5, 29.0), (2.5, 35.0), (4.1, 36.0),
+        (4.1, 41.5), (4.5, 44.0), (5.7, 47.0), (7.3, 50.0), (8.25, 52.8), (r_out, 55.0),
+        (r_out, 205.0), (r_out, 213.5), (8.85, 215.8), (9.75, 218.2),
+        *arc(9.85, 219.35, 0.65, -20, 200, 4),
+        (8.55, 218.0), (7.65, 215.8), (r_in, 213.5),
+        (r_in, 205.0), (r_in, 55.0),
+        (7.05, 52.8), (6.1, 50.0), (4.5, 47.0), (3.1, 44.0), (2.4, 41.0),
+        (1.3, 35.0), (1.3, 29.0),
+        (2.1, 24.5), (1.6, 17.0), (1.0, 7.0), (0.65, 0.35), (0.85, 0.0),
+    ]
+    b_profile = [
+        (4.0, -9.5), (5.5, -9.5), (6.0, -8.8), (5.5, -7.8),
+        (6.3, 7.8), (6.8, 8.8), (6.3, 9.5), (4.8, 9.5),
+        (4.6, 9.0), (3.7, -9.0),
+    ]
+    glass = add_object(
+        'buretteGlass', coll,
+        *merge_parts([lathe_loop(v_profile, 28), rot_z_to_x(*lathe_loop(b_profile, 20), cz=z_tap)]),
+        mats['glass'],
+    )
+
+    # 2. buretteMarks + buretteHalo: linear scale z = 205 - 6*V (0 at top, 25 at bottom), facing -Y like cylinder.
+    bars, labels = [], []
+    for i in range(51):  # 0.0 to 25.0 mL in 0.5 mL steps
+        v = i * 0.5
+        z = 205.0 - 6.0 * v
+        if i % 10 == 0:
+            bars.append((-6.8, -1.4, z, 0.44))
+            labels.append((str(int(v)), -0.6, z, 3.8))
+        elif i % 2 == 0:
+            bars.append((-6.8, -3.0, z, 0.34))
+        else:
+            bars.append((-6.8, -4.4, z, 0.24))
+    labels.append(('mL', -0.6, 210.8, 3.0))
+    enamel_scale('burette', coll, mats, wrap_cyl(r_out), bars, labels, grow=0.20, text_offset=0.07, min_seg=1, res=2)
+
+    # 3. buretteTap: tapered PTFE stopcock plug + retaining nut + wing handle; origin on X plug axis at (0, 0, 32).
+    plug_profile = [
+        (0.0, -13.2), (2.4, -13.2), (2.7, -12.8), (2.7, -9.8),
+        (3.65, -9.5), (4.55, 9.5), (4.9, 10.0), (4.9, 12.2), (4.4, 12.6), (0.0, 12.6),
+    ]
+    nut_profile = [
+        (0.0, -14.8), (4.6, -14.8), (5.4, -14.3), (5.4, -11.0),
+        (4.5, -10.8), (5.5, -10.5), (5.5, -9.6), (0.0, -9.6),
+    ]
+    handle_stations = [
+        (-11.5, 13.8, 18.8, 1.3),
+        (-10.0, 13.0, 19.6, 1.9),
+        (-4.0, 12.6, 18.6, 2.0),
+        (0.0, 11.8, 18.2, 2.6),
+        (4.0, 12.6, 18.6, 2.0),
+        (10.0, 13.0, 19.6, 1.9),
+        (11.5, 13.8, 18.8, 1.3),
+    ]
+    handle_secs = []
+    for y, x0, x1, hz in handle_stations:
+        c = min(0.8, hz * 0.4)
+        handle_secs.append([
+            (x0, y, -hz * 0.55), (x0 + c, y, -hz), (x1 - c, y, -hz), (x1, y, -hz * 0.55),
+            (x1, y, hz * 0.55), (x1 - c, y, hz), (x0 + c, y, hz), (x0, y, hz * 0.55),
+        ])
+    tap = add_object(
+        'buretteTap', coll,
+        *merge_parts([
+            rot_z_to_x(*lathe(plug_profile, 16)),
+            rot_z_to_x(*lathe(nut_profile, 16, make_knurl(-14.35, -10.95, lobes=8, depth=0.05))),
+            loft_closed(handle_secs),
+        ]),
+        mats['ptfe'],
+    )
+    tap.location = (0.0, 0.0, z_tap * S)
+
+    # 4. buretteClamp: two curved jaws + rubber pads gripping tube at z=190, hub + thumbscrew, 60 mm rod along +Y.
+    clamp_parts = []
+    for side in (-1, 1):
+        # Rubber grip pad hugging the tube (r = 8.55..10.1 mm), leaving front (-Y) scale clear.
+        pad_secs = []
+        for idx, deg in enumerate((38, 52, 68, 84, 100, 116, 130, 142)):
+            a = math.radians(deg)
+            ux, uy = side * math.sin(a), -math.cos(a)
+            r0 = r_out + 0.05
+            r1 = 9.7 if idx in (0, 7) else 10.1
+            z0, z1 = z_clamp - 4.6, z_clamp + 4.6
+            pad_secs.append([(ux * r0, uy * r0, z0), (ux * r1, uy * r1, z0), (ux * r1, uy * r1, z1), (ux * r0, uy * r0, z1)])
+        clamp_parts.append(loft_closed(pad_secs))
+
+        # Curved metal jaw arm wrapping outside the pad and sweeping back into the clamp hub.
+        jaw_pts = []
+        for deg in (42, 66, 90, 114, 138):
+            a = math.radians(deg)
+            ux, uy = side * math.sin(a), -math.cos(a)
+            jaw_pts.append(((ux * 10.0, uy * 10.0), (ux * 12.4, uy * 12.4)))
+        jaw_pts.extend([
+            ((side * 4.5, 11.5), (side * 6.8, 12.6)),
+            ((side * 3.2, 16.0), (side * 5.6, 16.5)),
+            ((side * 2.8, 21.0), (side * 5.2, 21.0)),
+        ])
+        z0, z1 = z_clamp - 3.5, z_clamp + 3.5
+        clamp_parts.append(loft_closed([
+            [(p0[0], p0[1], z0), (p1[0], p1[1], z0), (p1[0], p1[1], z1), (p0[0], p0[1], z1)]
+            for p0, p1 in jaw_pts
+        ]))
+
+    def hub_sec(y, hx, hz, c):
+        return [
+            (-hx, y, z_clamp - hz + c), (-hx + c, y, z_clamp - hz),
+            (hx - c, y, z_clamp - hz), (hx, y, z_clamp - hz + c),
+            (hx, y, z_clamp + hz - c), (hx - c, y, z_clamp + hz),
+            (-hx + c, y, z_clamp + hz), (-hx, y, z_clamp + hz - c),
+        ]
+    clamp_parts.append(loft_closed([
+        hub_sec(15.5, 5.6, 4.6, 1.0), hub_sec(16.5, 6.5, 5.5, 1.2),
+        hub_sec(24.0, 6.5, 5.5, 1.2), hub_sec(25.0, 5.4, 4.6, 1.0),
+    ]))
+    screw_profile = [
+        (0.0, 6.0), (2.0, 6.0), (2.0, 10.4), (4.4, 10.7), (4.4, 14.2), (3.8, 14.6), (0.0, 14.6),
+    ]
+    clamp_parts.append(rot_z_to_x(*lathe(screw_profile, 12, make_knurl(10.6, 14.3, lobes=6, depth=0.06)), cy=20.5, cz=z_clamp))
+    rod_profile = [
+        (0.0, 24.2), (4.8, 24.2), (4.8, 27.5), (3.8, 27.8), (3.8, 84.5), (3.3, 85.0), (0.0, 85.0),
+    ]
+    clamp_parts.append(rot_z_to_y(*lathe(rod_profile, 14), cz=z_clamp))
+    add_object('buretteClamp', coll, *merge_parts(clamp_parts), mats['metal'])
+    return glass
+
+
+def pipette(coll, mats):
+    """10 mL graduated pipette (origin at tip z=0, total height 150 mm including bulb, marks z=25..115)."""
+    r_in, r_out = 3.0, 4.0
+
+    # 1. pipetteGlass: drawn-out tip (0..22), graduated cylinder (22..126), open rounded top inside bulb collar.
+    g_profile = [
+        (0.95, 0.0), (1.15, 0.25), (1.45, 4.0), (2.1, 10.0), (3.1, 16.5), (3.85, 20.5), (r_out, 22.5),
+        (r_out, 25.0), (r_out, 115.0), (r_out, 125.0),
+        (4.2, 125.8), (4.05, 126.4), (3.5, 126.6), (r_in, 126.2),
+        (r_in, 115.0), (r_in, 25.0), (2.9, 21.0),
+        (2.2, 16.5), (1.4, 10.0), (0.85, 4.0), (0.55, 0.25), (0.7, 0.0),
+    ]
+    glass = add_object('pipetteGlass', coll, *lathe_loop(g_profile, 24), mats['glass'])
+
+    # 2. pipetteMarks: 0..10 mL linear scale from z=25 to z=115 (0 at top, 10 at bottom), numbered every 2 mL.
+    bars, labels = [], []
+    for i in range(21):  # 0.0 to 10.0 mL in 0.5 mL steps
+        v = i * 0.5
+        z = 115.0 - 9.0 * v
+        if i % 4 == 0:
+            bars.append((-3.4, -0.6, z, 0.34))
+            labels.append((str(int(v)), -0.2, z, 2.5))
+        elif i % 2 == 0:
+            bars.append((-3.4, -1.4, z, 0.26))
+        else:
+            bars.append((-3.4, -2.1, z, 0.20))
+    labels.append(('mL', -0.2, 118.8, 1.9))
+    enamel_layer('pipetteMarks', coll, mats['ink'], wrap_cyl(r_out), bars, labels, 0, 0.14, text_offset=0.06, min_seg=2, res=2)
+
+    # 3. pipetteBulb: rubber bulb seated over the top of the glass tube, apex at z = 150 mm.
+    bulb_profile = [
+        (0.0, 127.0), (3.8, 127.0), (4.25, 126.0), (4.08, 121.8),
+        (4.6, 121.5), (5.2, 122.0), (5.25, 122.9), (4.95, 123.6),
+        (4.95, 126.5), (5.2, 128.0),
+        (6.4, 130.5), (7.9, 133.5), (8.9, 136.8), (9.2, 140.0),
+        (8.8, 143.2), (7.6, 146.0), (5.6, 148.2), (3.0, 149.55), (0.0, 150.0),
+    ]
+    add_object('pipetteBulb', coll, *lathe(bulb_profile, 24), mats['rubber'])
+    return glass
+
+
 def export(coll, name):
     for ob in coll.objects:
         if ob.name.endswith('Glass'):
@@ -322,12 +571,15 @@ def export(coll, name):
     bpy.ops.object.select_all(action='DESELECT')
     for ob in coll.objects:
         ob.select_set(True)
+    bpy.context.view_layer.update()
     path = GLB / f'{name}.glb'
-    bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB', use_selection=True, export_yup=True, export_texcoords=False,
-                              export_materials='NONE', export_animations=False, export_skins=False, export_morph=False,
-                              export_vertex_color='ACTIVE', export_active_vertex_color_when_no_material=True, export_all_vertex_colors=False)
+    kw = dict(filepath=str(path), export_format='GLB', use_selection=True, export_yup=True, export_texcoords=False,
+              export_materials='NONE', export_animations=False, export_skins=False, export_morph=False,
+              export_vertex_color='ACTIVE', export_active_vertex_color_when_no_material=True, export_all_vertex_colors=False)
+    props = bpy.ops.export_scene.gltf.get_rna_type().properties
+    bpy.ops.export_scene.gltf(**{k: v for k, v in kw.items() if k in props})
     tris = sum(len(p.vertices) - 2 for ob in coll.objects for p in ob.data.polygons)
-    pts = [v.co / S for ob in coll.objects for v in ob.data.vertices]
+    pts = [(ob.matrix_world @ v.co) / S for ob in coll.objects for v in ob.data.vertices]
     lo = [min(p[i] for p in pts) for i in range(3)]
     hi = [max(p[i] for p in pts) for i in range(3)]
     sz = [hi[i] - lo[i] for i in range(3)]
@@ -383,6 +635,8 @@ def stills(out, colls):
                                    ('testTube', 'TestTube', 116, (240, 1160), None),
                                    ('flask', 'Flask', 94, (680, 940), None),
                                    ('cylinder', 'Cylinder', 138, (600, 1380), None),
+                                   ('burette', 'Burette', 232, (480, 1392), None),
+                                   ('pipette', 'Pipette', 160, (300, 1200), None),
                                    *((f'nail-cu{round(c * 100):03d}', 'Nail', 37, (200, 740), c) for c in (0, 0.4, 1))):
         for k, c in colls.items():
             c.hide_render = k != coll
@@ -401,7 +655,9 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     GLB.mkdir(parents=True, exist_ok=True)
     mats = {'glass': material('Borosilicate', (0.96, 0.99, 0.98), 0.02, 0, 1), 'ink': material('EnamelInk', (0.03, 0.09, 0.17), 0.6),
-            'halo': material('EnamelHalo', (0.95, 0.96, 0.97), 0.6), 'iron': material('Iron', (0.33, 0.35, 0.38), 0.34, 1)}
+            'halo': material('EnamelHalo', (0.95, 0.96, 0.97), 0.6), 'iron': material('Iron', (0.33, 0.35, 0.38), 0.34, 1),
+            'ptfe': material('PTFE', (0.15, 0.42, 0.72), 0.38), 'metal': material('ClampMetal', (0.58, 0.61, 0.64), 0.30, 0.88),
+            'rubber': material('RubberBulb', (0.62, 0.20, 0.14), 0.78)}
     colls = {}
     builds = (
         ('Beaker100', lambda c, m: beaker('Beaker100', SPEC['beaker100'], 20, c, m), 'beaker100'),
@@ -410,6 +666,8 @@ def main():
         ('Flask', flask, 'flask'),
         ('Cylinder', cylinder, 'cylinder'),
         ('Nail', nail, 'nail'),
+        ('Burette', burette, 'burette'),
+        ('Pipette', pipette, 'pipette'),
     )
     for name, build, file in builds:
         colls[name] = bpy.data.collections.new(name)

@@ -11,6 +11,8 @@ const URLS = {
   testTube: new URL('../models/testTube.glb', import.meta.url).href,
   flask: new URL('../models/flask.glb', import.meta.url).href,
   cylinder: new URL('../models/cylinder.glb', import.meta.url).href,
+  burette: new URL('../models/burette.glb', import.meta.url).href,
+  pipette: new URL('../models/pipette.glb', import.meta.url).href,
   nail: new URL('../models/nail.glb', import.meta.url).href
 }
 const HEAD = 3.2 // nail head radius (mm) of the 2 g model
@@ -35,10 +37,17 @@ diffuseColor.a = clamp( diffuseColor.a + 0.62 * edge, 0.0, 0.8 );
   glass.customProgramCacheKey = () => 'dlab-blender-glass'
   const ink = mat(new THREE.MeshBasicMaterial({ color: 0x1f3a57, transparent: true, depthWrite: false, side: THREE.DoubleSide }))
   const halo = mat(new THREE.MeshBasicMaterial({ color: 0xf4f8ff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }))
+  // Burette stopcock, clamp and pipette bulb are opaque fittings.
+  const fitting = mat(new THREE.MeshStandardMaterial({ color: 0x2f6fb5, roughness: 0.45 }))
+  const metal = mat(new THREE.MeshStandardMaterial({ color: 0x8b95a3, roughness: 0.35, metalness: 0.7 }))
+  const rubber = mat(new THREE.MeshStandardMaterial({ color: 0xa83a32, roughness: 0.7 }))
   const look = name => typeof name !== 'string' ? null
     : name.endsWith('Glass') ? [glass, 2]
     : name.endsWith('Halo') ? [halo, 3]
     : name.endsWith('Marks') ? [ink, 4]
+    : name.endsWith('Tap') ? [fitting, 0]
+    : name.endsWith('Clamp') ? [metal, 0]
+    : name.endsWith('Bulb') ? [rubber, 0]
     : null
 
   function load(key) {
@@ -49,7 +58,7 @@ diffuseColor.a = clamp( diffuseColor.a + 0.62 * edge, 0.0, 0.8 );
           if (!n.isMesh || !n.geometry) return
           n.geometry.userData.shared = true // one geometry for every copy on the bench
           for (const m of Array.isArray(n.material) ? n.material : [n.material]) m?.dispose?.()
-          parts.push([n.name, n.geometry])
+          parts.push([n.name, n.geometry, n.position]) // the burette tap turns about its own origin
         })
         if (disposed) {
           for (const g of new Set(parts.map(([, g]) => g))) g.dispose()
@@ -64,19 +73,20 @@ diffuseColor.a = clamp( diffuseColor.a + 0.62 * edge, 0.0, 0.8 );
 
   // Iron with the deposit the engine reports. The mesh carries a nucleation rank per vertex (equalised by area), so
   // "rank < uCoat" covers the fraction coatCoverage() gives: patches first, a full matte layer at 1, nothing at 0.
-  function ironMaterial(base, uniforms = { uCoat: { value: 0 }, uCoatColor: { value: new THREE.Color() } }) {
+  function ironMaterial(base, uniforms = { uCoat: { value: 0 }, uCoatColor: { value: new THREE.Color() }, uWetTop: { value: 10 } }) {
     const m = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...base.map(c => c / 255), THREE.SRGBColorSpace), roughness: 0.36, metalness: high ? 0.65 : 0.35 })
     m.userData.uniforms = uniforms
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, m.userData.uniforms)
       sh.vertexShader = `attribute vec4 aRank;\nvarying float vRank;\nvarying vec3 vAt;\n${sh.vertexShader}`
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRank = aRank.r;\nvAt = position;')
-      sh.fragmentShader = `uniform float uCoat;\nuniform vec3 uCoatColor;\nvarying float vRank;\nvarying vec3 vAt;
+      sh.fragmentShader = `uniform float uCoat;\nuniform vec3 uCoatColor;\nuniform float uWetTop;\nvarying float vRank;\nvarying vec3 vAt;
 float grain( vec3 p ) { return fract( sin( dot( floor( p ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 ); }\n${sh.fragmentShader}`
         .replace('#include <color_fragment>', `#include <color_fragment>
 float g = 0.6 * grain( vAt * 400.0 ) + 0.4 * grain( vAt * 900.0 ); // 0.25 and 0.11 mm crystals
 float coat = uCoat <= 0.0 ? 0.0 : uCoat >= 1.0 ? 1.0 : smoothstep( -0.05, 0.05, uCoat - vRank + 0.08 * ( g - 0.5 ) );
-diffuseColor.rgb = mix( diffuseColor.rgb, uCoatColor * ( 0.28 + 0.36 * g ), coat );`)
+coat *= 1.0 - smoothstep( uWetTop - 0.008, uWetTop + 0.008, vAt.y + 0.012 * ( g - 0.5 ) ); // copper only where the solution reached
+diffuseColor.rgb = mix( diffuseColor.rgb, uCoatColor * ( 0.6 + 0.55 * g ), coat );`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.7, coat );')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix( metalnessFactor, 0.35, coat );')
     }
@@ -113,11 +123,13 @@ diffuseColor.rgb = mix( diffuseColor.rgb, uCoatColor * ( 0.28 + 0.36 * g ), coat
           added.push(nailMesh)
         }
         else {
-          for (const [name, geometry] of parts) {
+          for (const [name, geometry, position] of parts) {
             const [material, order] = look(name)
             const mesh = new THREE.Mesh(geometry, material)
             mesh.renderOrder = order
             mesh.raycast = noPick // the hidden procedural body takes the clicks, exactly as before
+            if (position) mesh.position.copy(position)
+            if (name.endsWith('Tap')) node.userData.tap = mesh
             added.push(mesh)
           }
         }
@@ -181,7 +193,9 @@ export function placeNail(node, o, vessel, coverage, coatColor) {
   const { through } = node.userData
   through.material.opacity = vessel ? 1 - Math.min(1, vessel.vis.displayed?.[3] ?? 1) : 0 // shares the first pass's look; opaque liquids still hide it
   through.visible = through.material.opacity > 0.02
-  const { uCoat, uCoatColor } = node.userData.nail.material.userData.uniforms
+  const { uCoat, uCoatColor, uWetTop } = node.userData.nail.material.userData.uniforms
+  // Copper only as high as the solution reached (engine coatTop); nails from older saves have none and show it all over.
+  uWetTop.value = o.coatTop > 0 ? o.coatTop / Math.max(1, length * (vessel ? Math.cos(lean) : 1)) * NAIL * S : 10
   uCoat.value = coverage
   uCoatColor.value.setRGB(...coatColor.map(c => c / 255), 'srgb')
 }

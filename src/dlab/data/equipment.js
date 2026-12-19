@@ -34,6 +34,8 @@ export const EQUIPMENT = {
   rack: { name: 'Giá ống nghiệm', group: 'support', w: 120, h: 70, caps: ['hold'], slots: 4 },
   dropper: { name: 'Ống nhỏ giọt', group: 'transfer', w: 10, h: 90, capacityML: 2, caps: ['aspirate', 'dispense'], dropML: 0.05 },
   pipette: { name: 'Pipet 10 mL', group: 'transfer', w: 8, h: 150, capacityML: 10, caps: ['aspirate', 'dispense'], dropML: 0.5 },
+  // Clamped on its own stand above the flask; filled from a reagent bottle, reads 0 at the top (25 − volume held).
+  burette: { name: 'Burette 25 mL', group: 'transfer', w: 18, h: 220, capacityML: 25, caps: ['aspirate', 'dispense'], dropML: 0.05 },
   rod: { name: 'Đũa thủy tinh', group: 'tool', w: 6, h: 140, caps: ['stir'] },
   spatula: { name: 'Thìa lấy hóa chất', group: 'tool', w: 10, h: 110, caps: ['scoop'] },
   tongs: { name: 'Kẹp hóa chất', group: 'tool', w: 14, h: 120, caps: ['grab'] },

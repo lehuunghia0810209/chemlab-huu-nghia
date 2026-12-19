@@ -1,4 +1,6 @@
 // Canvas 2D renderer. Read-only view of the simulation state: it never changes chemistry.
+import { ripples, waveAt, splash, dropStretch, streamProfile } from './fxLiquid.js'
+import { particleLook, ghostLook, hazeLayers, settledLayer, bubbleLook } from './fxParticles.js'
 import { EQUIPMENT, halfWidthAt, innerHeight, levelForVolume } from '../data/equipment.js'
 import { PRECIPITATES, REAGENT_BY_ID, GASES, LIQUIDS } from '../data/materials.js'
 import { oilBelow } from '../engine/chemistry.js'
@@ -77,12 +79,12 @@ export function render(ctx, state, view, ui) {
     if (o.type === 'solid' && o.in) continue
     drawObject(ctx, state, view, o, ui)
   }
-  for (const s of state.streams) drawStream(ctx, view, s)
-  for (const d of state.drops) {
+  for (const s of state.streams) drawStream(ctx, view, s, state.t, ui.reducedMotion)
+  for (const d of state.drops.filter(x => !(x.wait > 0))) {
     const [x, y] = toScreen(view, d.x, d.y)
     ctx.fillStyle = 'rgba(150,190,240,0.9)'
     ctx.beginPath()
-    ctx.ellipse(x, y, 2.4 * view.zoom, 3.2 * view.zoom, 0, 0, Math.PI * 2)
+    ctx.ellipse(x, y, 2.2 * view.zoom, 2.6 * dropStretch(d, ui.reducedMotion) * view.zoom, 0, 0, Math.PI * 2)
     ctx.fill()
   }
   // Selection, hover and guided highlights on top: soft rounded halo, not a debug box.
@@ -155,17 +157,14 @@ export function render(ctx, state, view, ui) {
   ctx.restore()
 }
 
-function drawStream(ctx, view, s) {
-  const [x, y0] = toScreen(view, s.x, s.y0)
-  const [, y1] = toScreen(view, s.x, s.y1)
-  const width = Math.max(1.5, Math.min(7, Math.sqrt(s.rate) * 1.2)) * view.zoom
-  ctx.strokeStyle = rgba(s.color, Math.max(0.45, s.color[3] ?? 0.5))
-  ctx.lineWidth = width
-  ctx.lineCap = 'round'
+function drawStream(ctx, view, s, t, still) {
+  // A tapering, slightly wavering ribbon along the shared stream profile.
+  const rows = streamProfile(s, t, still, 12)
+  ctx.fillStyle = rgba(s.color, Math.max(0.45, s.color[3] ?? 0.5))
   ctx.beginPath()
-  ctx.moveTo(x, y0)
-  ctx.quadraticCurveTo(x + 4 * view.zoom, (y0 + y1) / 2, x + 2 * view.zoom, y1)
-  ctx.stroke()
+  rows.forEach((p, i) => { const [x, y] = toScreen(view, s.x + p.dx - p.r, p.y); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y) })
+  for (let i = rows.length - 1; i >= 0; i -= 1) { const [x, y] = toScreen(view, s.x + rows[i].dx + rows[i].r, rows[i].y); ctx.lineTo(x, y) }
+  ctx.fill()
 }
 
 export function anchor(state, o, target = false) {
@@ -314,6 +313,36 @@ function drawObject(ctx, state, view, o, ui) {
           ctx.arc(0, -len * 0.5, 6, 0, Math.PI * 2)
           ctx.stroke()
         }
+        break
+      }
+      case 'burette': {
+        // Origin at the tip. Scale as printed: 0 at the top, 25 mL at the bottom, 6 mm per mL.
+        const vol = volumeTotal(o)
+        // Its own stand: pole down to the bench, one clamp.
+        ctx.strokeStyle = dark ? '#7d8ba3' : '#8a95a6'
+        ctx.lineWidth = 3
+        ctx.beginPath(); ctx.moveTo(34, o.y); ctx.lineTo(34, -def.h); ctx.moveTo(34, -190); ctx.lineTo(8, -190); ctx.moveTo(14, o.y); ctx.lineTo(54, o.y); ctx.stroke()
+        if (vol > 0.001) {
+          ctx.fillStyle = rgba(toolColor(o), 0.7)
+          ctx.fillRect(-6, -55 - 6 * vol, 12, 6 * vol)
+          ctx.beginPath(); ctx.moveTo(-6, -55); ctx.lineTo(-1, -2); ctx.lineTo(1, -2); ctx.lineTo(6, -55); ctx.fill()
+        }
+        ctx.strokeStyle = ink
+        ctx.lineWidth = 1.2
+        ctx.strokeRect(-7, -def.h, 14, def.h - 55)
+        ctx.beginPath(); ctx.moveTo(-7, -55); ctx.lineTo(-1.5, 0); ctx.lineTo(1.5, 0); ctx.lineTo(7, -55); ctx.stroke()
+        ctx.fillStyle = ink
+        ctx.font = '7px sans-serif'
+        ctx.textAlign = 'right'
+        for (let mL = 0; mL <= 25; mL += 1) {
+          const y = -205 + 6 * mL
+          ctx.fillRect(-7, y - 0.25, mL % 5 === 0 ? 8 : 4, 0.5)
+          if (mL % 5 === 0) ctx.fillText(String(mL), -9, y + 2.5)
+        }
+        const open = state.drops.some(d => Math.abs(d.x - o.x) < 1 && d.y <= o.y)
+        ctx.fillStyle = '#2f6fb5'
+        roundRect(ctx, -11, -36, 22, 8, 3); ctx.fill()
+        ctx.fillRect(open ? -2 : 11, open ? -44 : -34, open ? 4 : 9, open ? 9 : 4)
         break
       }
       case 'rod':
@@ -641,40 +670,34 @@ function drawContainer(ctx, state, view, c, ui, ink, dark) {
           ctx.beginPath(); ctx.moveTo(-hw, sinks ? oilY : -2 - aqLevel); ctx.lineTo(hw, sinks ? oilY : -2 - aqLevel); ctx.stroke()
         }
         drawSurface(ctx, state, def, c, level, ui)
-        // Precipitate: a suspension looks cloudy. The haze is proportional to the suspended amount per litre
-        // (engine mol × share of grains not yet settled); flocs are drawn larger than real grains so they are
-        // visible at bench scale (visualization approximation, not a particle-size measurement).
-        const pptKeys = Object.keys(c.contents.precipitates).filter(k => c.contents.precipitates[k] > 1e-7 && PRECIPITATES[k])
-        if (pptKeys.length && c.vis.parts.length) {
-          const free = c.vis.parts.filter(p => !p.settled).length / c.vis.parts.length
-          const L = Math.max(1e-3, aq / 1000)
-          for (const k of pptKeys) {
-            const haze = Math.min(0.6, (c.contents.precipitates[k] * free / L) * 6)
-            if (haze > 0.02) { ctx.fillStyle = rgba(PRECIPITATES[k].color, haze); ctx.fillRect(-hw, -2 - aqLevel, 2 * hw, aqLevel) }
-          }
-        }
+        // Precipitate: a suspension looks cloudy while its grains are up; settled grains build a bed.
+        const still = ui.reducedMotion
+        for (const layer of hazeLayers(c, aq / 1000)) { ctx.fillStyle = rgba(PRECIPITATES[layer.key]?.color || [235, 235, 235], layer.alpha); ctx.fillRect(-hw, -2 - aqTop, 2 * hw, aqH) }
         ctx.lineWidth = 0.5
-        for (const p of c.vis.parts) {
+        const grain = (p, look, scale, alpha) => {
           const ppt = PRECIPITATES[p.key]
-          const px = p.u * (halfWidthAt(def, p.v * aqLevel) - 2)
-          const r = 0.9 + p.s * 1.1
-          ctx.fillStyle = rgba(ppt.color, 0.95)
-          ctx.strokeStyle = rgba(ppt.color.map(x => x * 0.55), 0.9)
-          ctx.beginPath(); ctx.arc(px, -2 - p.v * aqLevel, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+          const px = p.u * (halfWidthAt(def, p.v * aqLevel) - 2) + look.dx
+          const py = -2 - Math.max(1, Math.min(aqLevel - 1, p.v * aqLevel + look.dy))
+          ctx.fillStyle = rgba(ppt.color, 0.95 * alpha)
+          ctx.strokeStyle = rgba(ppt.color.map(x => x * 0.55), 0.9 * alpha)
+          ctx.beginPath(); ctx.arc(px, py, Math.max(0.2, (0.9 + p.s * 1.1) * scale), 0, Math.PI * 2); ctx.fill(); ctx.stroke()
         }
-        const settled = c.vis.parts.filter(p => p.settled)
-        if (settled.length > 4) {
-          const ppt = PRECIPITATES[settled[0].key]
-          ctx.fillStyle = rgba(ppt.color, 0.9)
-          const layer = Math.min(H * 0.2, 1 + settled.length * 0.05)
-          ctx.fillRect(-hw, -2 - layer, 2 * hw, layer)
-        }
+        for (const p of c.vis.parts) { const look = particleLook(p, state.t, c.vis.stir, still); grain(p, look, look.scale, 1) }
+        for (const g of c.vis.ghosts || []) { const gl = ghostLook(g, state.t, still); if (gl) grain(g, { dx: 0, dy: 0 }, gl.scale, gl.alpha) }
+        const bed = settledLayer(c, H)
+        if (bed) { ctx.fillStyle = rgba(PRECIPITATES[bed.key]?.color || [235, 235, 235], 0.9); ctx.fillRect(-hw, -2 - bed.height, 2 * hw, bed.height) }
         for (const b of c.vis.bubbles) {
           // A gas bubble: light, see-through body, a clear rim (dark enough to read on pale liquid) and a glint.
           const gas = GASES[b.gas]
-          const bx = b.u * (halfWidthAt(def, b.v * level) - 2)
+          const look = bubbleLook(b, state.t, ui.reducedMotion)
+          const bx = b.u * (halfWidthAt(def, b.v * level) - 2) + look.dx
           const by = -2 - b.v * level
-          const r = Math.max(0.9, b.r)
+          const r = Math.max(0.9, b.r * look.scale)
+          if (look.pop) {
+            ctx.strokeStyle = `rgba(120,160,200,${look.pop.alpha.toFixed(3)})`
+            ctx.lineWidth = 0.7
+            ctx.beginPath(); ctx.ellipse(bx, -2 - level, r * look.pop.r * 1.4, r * look.pop.r * 0.45, 0, 0, Math.PI * 2); ctx.stroke()
+          }
           ctx.fillStyle = gas?.visible ? rgba(gas.color, 0.35) : 'rgba(255,255,255,0.45)'
           ctx.strokeStyle = gas?.visible ? rgba(gas.color, 0.95) : 'rgba(60,90,120,0.75)'
           ctx.lineWidth = 0.6
@@ -703,7 +726,15 @@ function drawContainer(ctx, state, view, c, ui, ink, dark) {
       ctx.lineWidth = 0.6
       if (r.shape === 'cylinder') {
         const len = Math.min(H * 0.8, 10 + s.massG * 12)
-        ctx.fillRect(s.lx - 2, -2 - len, 4, len)
+        const wet = Math.max(0, Math.min(len, s.coatTop ?? len))
+        if (s.reagent === 'fe' && wet < len) {
+          const coated = ctx.fillStyle
+          ctx.fillStyle = rgba(r.color || [120, 120, 130])
+          ctx.fillRect(s.lx - 2, -2 - len, 4, len - wet)
+          ctx.fillStyle = coated
+          ctx.fillRect(s.lx - 2, -2 - wet, 4, wet)
+        }
+        else ctx.fillRect(s.lx - 2, -2 - len, 4, len)
       }
       else if (r.shape === 'ribbon') {
         const len = Math.min(H * 0.7, 12 + Math.sqrt(s.massG / (s.mass0 || s.massG)) * 30)
@@ -817,9 +848,7 @@ function drawContainer(ctx, state, view, c, ui, ink, dark) {
 // added (decays in ≈ 1 s), and a ring where the last drop or stream entered. Visual only; off with reduced motion.
 function drawSurface(ctx, state, def, c, level, ui) {
   const hwL = Math.max(1, halfWidthAt(def, level))
-  const since = state.t - (c.vis.lastInject ?? -99)
   const still = ui.reducedMotion
-  const amp = still ? 0 : Math.min(1.2, c.vis.stir * 3 + (since >= 0 && since < 1.2 ? (1.2 - since) * 0.7 : 0))
   const oily = (c.contents.liquids.oil || 0) > 0.01 && !(c.contents.liquids.water > 0.01) // oil–air surface: flat
   ctx.strokeStyle = 'rgba(255,255,255,0.6)'
   ctx.lineWidth = 1
@@ -829,18 +858,19 @@ function drawSurface(ctx, state, def, c, level, ui) {
     const x = -hwL + 2 * hwL * i / n
     const edge = Math.abs(x) / hwL
     const men = oily ? 0 : edge > 0.82 ? ((edge - 0.82) / 0.18) ** 2 * 1.8 : 0
-    const y = -2 - level - men + amp * Math.sin(x * 0.4 + state.t * 7) * (1 - 0.6 * edge)
+    const y = -2 - level - men - waveAt(x / hwL, c, state.t, still)
     if (i) ctx.lineTo(x, y)
     else ctx.moveTo(x, y)
   }
   ctx.stroke()
-  if (!still && since >= 0 && since < 0.8 && c.lastSource) {
-    const r = 1.5 + since * 12
-    ctx.strokeStyle = `rgba(255,255,255,${(0.55 * (1 - since / 0.8)).toFixed(3)})`
-    ctx.beginPath()
-    ctx.ellipse(Math.max(-0.8, Math.min(0.8, c.lastSource.u)) * hwL, -2 - level, r, r * 0.28, 0, 0, Math.PI * 2)
-    ctx.stroke()
+  const at = u => Math.max(-0.7, Math.min(0.7, u)) * hwL
+  for (const ring of ripples(c, state.t, still)) {
+    const r = Math.min(ring.r, hwL * 0.95)
+    ctx.strokeStyle = `rgba(255,255,255,${ring.alpha.toFixed(3)})`
+    ctx.beginPath(); ctx.ellipse(at(ring.u), -2 - level, r, r * 0.28, 0, 0, Math.PI * 2); ctx.stroke()
   }
+  ctx.fillStyle = 'rgba(160,200,245,0.9)'
+  for (const d of splash(c, state.t, still)) { ctx.beginPath(); ctx.arc(at(c.lastSource?.u || 0) + d.dx, -2 - level - d.dy, d.r, 0, Math.PI * 2); ctx.fill() }
 }
 
 function wisps(ctx, x, y, z, color) {

@@ -66,6 +66,7 @@ const COMMANDS = {
   add(state, { equipmentType: type, x = 200, y = 0, reagent, label: name }) {
     if (!EQUIPMENT[type]) throw new Error(`Không có dụng cụ loại ${type}`)
     const o = makeObject(state, type, { x, y, label: name })
+    if (type === 'burette' && reagent) Object.assign(o, { contents: reagentParcel(REAGENT_BY_ID[reagent], EQUIPMENT.burette.capacityML), reagent, source: REAGENT_BY_ID[reagent].name }) // a filled burette of a library lay-out
     if (type === 'bottle' && reagent) {
       const r = REAGENT_BY_ID[reagent]
       o.reagent = reagent
@@ -106,6 +107,7 @@ const COMMANDS = {
       for (const [k, v] of Object.entries(parcel[group])) t.contents[group][k] = (t.contents[group][k] || 0) + v
     }
     t.source = c.label || label(c)
+    if (t.type === 'burette' && c.reagent) t.reagent = c.reagent // topped up only with the same solution
     log(state, `Hút ${fmt(amount)} mL từ ${label(c)} vào ${label(t)}.`, 'action')
   },
   dispense(state, { tool, drops = 1, mL }) {
@@ -121,7 +123,8 @@ const COMMANDS = {
     for (let i = 0; i < n; i += 1) {
       const share = amount / n
       const parcel = splitParcel(t.contents, share / Math.max(1e-9, totalVolumeML(t.contents)))
-      state.drops.push({ x: t.x, y: t.y - 2 - i * 6, vy: 0, parcel, target })
+      // A burette lets one drop go at a time from its tip; a dropper's squeeze leaves as a short string.
+      state.drops.push(t.type === 'burette' ? { x: t.x, y: t.y - 2, vy: 0, parcel, target, wait: i * 0.15 } : { x: t.x, y: Math.max(2, t.y - 2 - i * 6), vy: 0, parcel, target })
     }
     log(state, mL ? `Xả ${fmt(amount)} mL từ ${label(t)}.` : `Nhỏ ${drops} giọt từ ${label(t)}.`, 'action')
   },

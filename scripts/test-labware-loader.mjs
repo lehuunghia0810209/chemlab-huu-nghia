@@ -123,7 +123,7 @@ async function quiet(fn) {
   const b100Meshes = dressed.beaker100.body.children.slice(1)
   assert.equal(b100Meshes.length, 3)
   const [glassMat, haloMat, marksMat] = b100Meshes.map(m => m.material)
-  assert.equal(sharedMats.size, 3)
+  assert.equal(sharedMats.size, 6) // glass, halo, ink, and the burette/pipette fittings (tap, clamp, bulb)
   assert.ok(sharedMats.has(glassMat) && sharedMats.has(haloMat) && sharedMats.has(marksMat))
   assert.notEqual(glassMat, haloMat)
   assert.notEqual(glassMat, marksMat)
