@@ -138,8 +138,10 @@ export function initDynamicLab(host, opts = {}) {
     if (drag || (!now && idle < 900)) { fitTimer = setTimeout(maybeFit, drag ? 400 : 920 - idle); return }
     if (hiddenObject()) fitView()
   }
-  function loadSim(state) { ui.userView = false; ui.framePending = true; sim.load(state) }
-  function resetSim() { ui.userView = false; ui.framePending = true; if (ui.guided) { ui.guided.done = []; ui.guided.doneH = [] } sim.reset() }
+  // Ids start again at o1 on a new bench: anything remembered by id belongs to the old one.
+  const forgetIds = () => { ui.suckFrom = {}; ui.laidOut = {} }
+  function loadSim(state) { forgetIds(); ui.userView = false; ui.framePending = true; sim.load(state) }
+  function resetSim() { forgetIds(); ui.userView = false; ui.framePending = true; if (ui.guided) { ui.guided.done = []; ui.guided.doneH = [] } sim.reset() }
   function flushFrame() { if (ui.framePending && !drag) { ui.framePending = false; fitView() } }
   function reframe() { if (ui.framePending) flushFrame(); else maybeFit(); three?.reframe?.(insets()) }
   // Resize in the next frame: resizing the canvas inside the observer callback (e.g. when the bench is shown again after the
@@ -158,7 +160,8 @@ export function initDynamicLab(host, opts = {}) {
     last = now
     sim.advance(dt)
     draw()
-    if (three) three.update(sim.state, ui)
+    // A 3D drawing error must not stop the lab: fall back to 2D and keep simulating.
+    if (three) try { three.update(sim.state, ui) } catch (err) { drop3d(err) }
     watchFrameRate(dt)
     frame = requestAnimationFrame(loop)
   }
@@ -1671,10 +1674,16 @@ export function initDynamicLab(host, opts = {}) {
   setInterval(() => { if (visible()) autosave() }, 15000)
 
   // ── 3D view (same state, lazy-loaded) ──────────────────────────────
+  function drop3d(err) {
+    console.error('[ChemLab] 3D view failed', err)
+    if (ui.render3d) toggle3d()
+    toast('Chế độ 3D gặp lỗi — đã chuyển về 2D. Thí nghiệm vẫn được giữ nguyên.', 'danger')
+  }
+  let loading3d = false // a second press while the 3D chunk loads must not create a second view
   async function toggle3d() {
     const btn = $('[data-hd="view3d"]')
     if (ui.render3d) {
-      three?.dispose()
+      try { three?.dispose() } catch (err) { console.error('[ChemLab] 3D dispose failed', err) }
       three = null
       ui.render3d = false
       canvas.hidden = false
@@ -1685,6 +1694,8 @@ export function initDynamicLab(host, opts = {}) {
       $('[data-tb="focus3d"]').hidden = true
       return
     }
+    if (loading3d) return
+    loading3d = true
     try {
       // No GPU (software WebGL): start in economy graphics unless the user picked a quality.
       if (!ui.qualityChosen && ui.quality === 'high' && softwareGL()) {
@@ -1720,7 +1731,11 @@ export function initDynamicLab(host, opts = {}) {
       three.update(sim.state, ui)
       toast(`${ui.autoLow ? 'Máy không có tăng tốc đồ họa nên dùng “Đồ họa: Tiết kiệm” (đổi ở menu ⋯). ' : ''}3D: kéo vật để di chuyển; kéo vùng trống để xoay bàn; lăn chuột để phóng to. Thao tác chính có ở thanh phía trên.`)
     }
-    catch (err) { toast(`Không tải được 3D: ${err.message}`, 'danger') }
+    catch (err) {
+      if (ui.render3d) drop3d(err)
+      else toast(`Không tải được 3D: ${err.message}`, 'danger')
+    }
+    finally { loading3d = false }
   }
 
   // ── ChemAI (on request only) ───────────────────────────────────────

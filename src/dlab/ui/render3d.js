@@ -650,14 +650,14 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
   let wireKey = ''
   function updateWires(state) {
     const ends = (state.wires || []).map(w => [byId(state, w.from), byId(state, w.to)]).filter(([a, b]) => a && b)
-    const key = ends.map(([a, b]) => `${a.id}:${a.x | 0},${a.y | 0}-${b.id}:${b.x | 0},${b.y | 0}`).join('|')
+    const top = o => { const c = o.type === 'solid' && o.in && byId(state, o.in); return new THREE.Vector3(o.x * S, (c ? c.y + EQUIPMENT[c.type].h + 6 : o.y + (EQUIPMENT[o.type]?.h || 20) * (o.type === 'electrodes' ? 1 : 0.6)) * S, 0.12) }
+    const points = ends.map(([a, b]) => [top(a), top(b)])
+    // Keyed by the drawn end points (1 mm), not by ids: another bench can reuse the same ids at the same x, y.
+    const key = points.map(pair => pair.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join('-')).join('|')
     if (key === wireKey) return
     wireKey = key
     for (const m of [...wireGroup.children]) { wireGroup.remove(m); m.geometry.dispose() }
-    for (const [a, b] of ends) {
-      const top = o => { const c = o.type === 'solid' && o.in && byId(state, o.in); return new THREE.Vector3(o.x * S, (c ? c.y + EQUIPMENT[c.type].h + 6 : o.y + (EQUIPMENT[o.type]?.h || 20) * (o.type === 'electrodes' ? 1 : 0.6)) * S, 0.12) }
-      const p0 = top(a)
-      const p1 = top(b)
+    for (const [p0, p1] of points) {
       const mid = p0.clone().lerp(p1, 0.5)
       mid.y = Math.max(0.03, Math.min(p0.y, p1.y) - 0.15) // sag, never below the bench
       wireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p0, mid, p1), 24, 1.2 * S, 6), wireMat))

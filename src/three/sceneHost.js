@@ -7,10 +7,14 @@ export { QUALITY, prefersReducedMotion }
 
 const QUALITY_KEY = 'chemlab-3d-quality'
 
+let webglSeen = false // probe once: every probe is one more context for the browser to count
 export function webglAvailable() {
+  if (webglSeen) return true
   try {
     const canvas = document.createElement('canvas')
-    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'))
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+    gl?.getExtension('WEBGL_lose_context')?.loseContext() // browsers allow only ~16 live contexts
+    return (webglSeen = Boolean(gl))
   }
   catch {
     return false
