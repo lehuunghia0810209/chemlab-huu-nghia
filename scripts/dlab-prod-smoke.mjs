@@ -122,7 +122,8 @@ async function shot(page, file) {
   // Old links: #dlab (7.0) opens the same Laboratory and is rewritten to #lab; reload keeps working.
   await page.goto(`${origin}/#dlab`)
   await page.waitForFunction(() => window.ChemLabDynamicLab?.ready, null, { timeout: 60000 })
-  check('old link #dlab opens the Laboratory (rewritten to #lab)', page.url().endsWith('#lab'))
+  // The rewrite runs on hashchange, a moment after the navigation returns: wait for it.
+  check('old link #dlab opens the Laboratory (rewritten to #lab)', await page.waitForURL(/#lab$/, { timeout: 5000 }).then(() => true, () => false))
   await page.reload()
   await page.waitForFunction(() => window.ChemLabDynamicLab?.ready, null, { timeout: 60000 })
   check('reload of #lab works', page.url().endsWith('#lab'))

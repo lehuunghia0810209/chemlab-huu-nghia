@@ -1,0 +1,18 @@
+{
+  "production_branch": "main",
+  "canonical": {
+    "id": "da5a0309",
+    "commit": "0f4cb40"
+  },
+  "vars": {
+    "CHEMAI_ACCESS_MODE": "public",
+    "CHEMAI_DAILY_NEURONS": "plain_text",
+    "CHEMAI_PUBLIC_APPROVAL": "groq:7.1.1",
+    "CHEMAI_PUBLIC_HOSTS": "chemlab-edulab.pages.dev",
+    "GEMINI_API_KEY": "secret_text",
+    "GROQ_API_KEY": "secret_text"
+  },
+  "bindings": [
+    "CHEMAI_BUDGET"
+  ]
+}

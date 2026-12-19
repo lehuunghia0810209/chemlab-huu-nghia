@@ -1,6 +1,6 @@
 // Lifecycle regression for the 3D labware view: guided labs, experiment library, save/load, reset/undo,
 // toggle3d leaks, and delayed/aborted GLB loads across bench switches.
-// Usage: node scripts/labware-lifecycle.mjs <distDir> [chromium|firefox|webkit]
+// Usage: node scripts/labware-lifecycle.mjs <distDir|url> [chromium|firefox|webkit]
 import path from 'node:path'
 import { preview } from 'vite'
 import { chromium, firefox, webkit } from 'playwright-core'
@@ -17,7 +17,11 @@ if (!engines[engine]) {
 
 const guidedIds = GUIDED.map(g => g.id)
 const expIds = EXPERIMENTS.map(e => e.id)
-const server = await preview({ build: { outDir: path.resolve(process.argv[2] || 'dist') }, preview: { port: 6200 + Math.floor(Math.random() * 500) }, logLevel: 'silent' })
+// A dist folder is served locally; an http(s) URL (a deployment) is tested as it is.
+const target = process.argv[2] || 'dist'
+const server = /^https?:/.test(target)
+  ? { resolvedUrls: { local: [new URL('/', target).href] }, close: async () => {} }
+  : await preview({ build: { outDir: path.resolve(target) }, preview: { port: 6200 + Math.floor(Math.random() * 500) }, logLevel: 'silent' })
 const url = `${server.resolvedUrls.local[0]}#dlab`
 const launchOpts = engine === 'chromium'
   ? { headless: true, channel: 'chromium', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] }
