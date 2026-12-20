@@ -35,43 +35,68 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     pmrem.dispose()
     scene.environment = envTex
   }
-  scene.add(new THREE.HemisphereLight(0xf4f7ff, 0x3b4352, high ? 0.75 : 1.2))
-  const key = new THREE.DirectionalLight(0xfff6ea, high ? 1.5 : 1.7)
-  key.position.set(-2.5, 5, 4.5)
-  const rim = new THREE.DirectionalLight(0xdbe8ff, 0.6)
-  rim.position.set(3, 3, -4)
+  const hemi = new THREE.HemisphereLight(0xf2f6ff, 0x2d3748, high ? 0.68 : 1.05)
+  scene.add(hemi)
+  const key = new THREE.DirectionalLight(0xfff8f0, high ? 1.35 : 1.55)
+  key.position.set(-2.5, 5.2, 4.5)
+  const rim = new THREE.DirectionalLight(0xd8e8ff, 0.72)
+  rim.position.set(3.2, 3.4, -3.6)
   scene.add(key, rim)
 
-  // ── Bench: epoxy top with a rounded front edge, and a soft back wall ─────────
+  // ── Bench: dark slate-epoxy worktop with rounded front edge, backsplash curb and calm tiled wall ──
   const shared = new Set()
   const mat = (m) => { m.userData.shared = true; shared.add(m); return m }
   const benchTex = speckleTexture()
-  const benchMat = mat(new THREE.MeshStandardMaterial({ color: 0x7a879b, map: benchTex, roughness: 0.55, metalness: 0.05 })) // grey epoxy resin top: glass edges still read, and contact shadows are visible (they were lost on the darker top)
-  const bench = new THREE.Mesh(new THREE.BoxGeometry(30, 0.12, 3.2), benchMat)
-  bench.position.set(5, -0.06, 0.2)
+  const benchMat = mat(new THREE.MeshStandardMaterial({ color: 0x2a3441, map: benchTex, roughness: 0.56, metalness: 0.06 }))
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(30, 0.12, 3.8), benchMat)
+  bench.position.set(5, -0.06, -0.1)
   const edge = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 30, 16), benchMat)
   edge.rotation.z = Math.PI / 2
   edge.position.set(5, -0.06, 1.8)
-  const wallTex = tileTexture()
-  wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping
-  wallTex.repeat.set(30 / 1.5, 6 / 1.5) // 15 cm ceramic tiles, as on a school lab wall
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 6), mat(new THREE.MeshBasicMaterial({ map: wallTex, toneMapped: false })))
-  wall.position.set(5, 2.9, -1.4)
-  scene.add(bench, edge, wall) // the wall is one unlit quad: kept at every quality so the bench never ends in a bare diagonal edge
+  const backsplash = new THREE.Mesh(new THREE.BoxGeometry(30, 0.14, 0.08), benchMat)
+  backsplash.position.set(5, 0.07, -1.96)
+  const wallTexLight = tileTexture(false)
+  const wallTexDark = tileTexture(true)
+  for (const wt of [wallTexLight, wallTexDark]) {
+    wt.wrapS = wt.wrapT = THREE.RepeatWrapping
+    wt.repeat.set(30 / 1.5, 6 / 1.5) // 15 cm ceramic tiles, as on a school lab wall
+  }
+  const wallMat = mat(new THREE.MeshBasicMaterial({ map: wallTexLight, toneMapped: false }))
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 6), wallMat)
+  wall.position.set(5, 2.9, -2.0)
+  scene.add(bench, edge, backsplash, wall) // the wall is one unlit quad: kept at every quality so the bench never ends in a bare diagonal edge
 
   // ── Shared materials ──────────────────────────────────────────────────────
-  // Standard (not Physical/clearcoat) glass: the physical shader cost ~10× on software GPUs.
-  const glassMat = mat(new THREE.MeshStandardMaterial({ color: 0xeef6ff, metalness: 0.1, roughness: 0.05, transparent: true, opacity: high ? 0.14 : 0.18, envMapIntensity: 1.8, side: THREE.FrontSide, depthWrite: false }))
-  // Schlick-style Fresnel on alpha (3 ALU ops per fragment): thin glass looks clear face-on and bright at the edges.
+  // Standard (not Physical/clearcoat) glass: dual-contrast Fresnel gives a crisp bright grazing rim over the dark bench
+  // and subtle refractive wall depth against light or dark walls without adding a transmission pass.
+  const glassUniforms = { uDark: { value: 0 } }
+  const glassMat = mat(new THREE.MeshStandardMaterial({ color: 0xeaf4ff, metalness: 0.06, roughness: 0.05, transparent: true, opacity: high ? 0.10 : 0.14, envMapIntensity: 1.9, side: THREE.FrontSide, depthWrite: false }))
   glassMat.onBeforeCompile = sh => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `diffuseColor.a = clamp( diffuseColor.a + 0.55 * pow( 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ), 3.0 ), 0.0, 0.85 );
+    sh.uniforms.uDark = glassUniforms.uDark
+    sh.fragmentShader = `uniform float uDark;\n${sh.fragmentShader}`.replace('#include <opaque_fragment>', `float fresnel = clamp( 1.0 - abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 0.0, 1.0 );
+float edge = fresnel * fresnel;
+float rim = edge * fresnel;
+float innerBand = smoothstep( 0.28, 0.68, fresnel ) * ( 1.0 - smoothstep( 0.72, 0.96, fresnel ) );
+vec3 darkEdge = mix( vec3( 0.10, 0.18, 0.26 ), vec3( 0.26, 0.38, 0.52 ), uDark );
+vec3 brightRim = mix( vec3( 0.88, 0.95, 1.0 ), vec3( 0.80, 0.90, 1.0 ), uDark );
+outgoingLight = mix( outgoingLight, darkEdge, 0.6 * innerBand );
+outgoingLight = mix( outgoingLight, brightRim, min( 1.0, 0.85 * rim + 0.18 * edge ) );
+diffuseColor.a = clamp( diffuseColor.a + 0.25 * innerBand + 0.65 * edge, 0.0, 0.86 );
 #include <opaque_fragment>`)
   }
-  glassMat.customProgramCacheKey = () => 'dlab-fresnel-glass'
-  // Thin glass (rod, dropper, pipette) is a few mm across: at the vessel opacity it vanished and the tool seemed to float.
-  const thinGlassMat = mat(new THREE.MeshStandardMaterial({ color: 0xdbe8f5, metalness: 0.1, roughness: 0.08, transparent: true, opacity: 0.42, envMapIntensity: 1.8, depthWrite: false }))
-  const rimMat = mat(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }))
-  const tickMat = mat(new THREE.MeshBasicMaterial({ color: 0x5b6b80, transparent: true, opacity: 0.7, depthWrite: false }))
+  glassMat.customProgramCacheKey = () => 'dlab-fresnel-glass-v2'
+  // Thin glass (rod, dropper, pipette) is a few mm across: higher opacity + bright Fresnel rim keeps it visible on any theme.
+  const thinGlassMat = mat(new THREE.MeshStandardMaterial({ color: 0xdbe9f8, metalness: 0.08, roughness: 0.08, transparent: true, opacity: 0.46, envMapIntensity: 1.9, depthWrite: false }))
+  thinGlassMat.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `float tf = clamp( 1.0 - abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 0.0, 1.0 );
+outgoingLight = mix( outgoingLight, vec3( 0.90, 0.96, 1.0 ), 0.55 * tf * tf );
+diffuseColor.a = clamp( diffuseColor.a + 0.35 * tf * tf, 0.0, 0.88 );
+#include <opaque_fragment>`)
+  }
+  thinGlassMat.customProgramCacheKey = () => 'dlab-thin-glass-v2'
+  const rimMat = mat(new THREE.MeshBasicMaterial({ color: 0xf2f8ff, transparent: true, opacity: 0.55, depthWrite: false }))
+  const tickMat = mat(new THREE.MeshBasicMaterial({ color: 0x162d47, transparent: true, opacity: 0.88, depthWrite: false }))
+  const buretteMeniscusMat = mat(new THREE.MeshBasicMaterial({ color: 0x102338 }))
   const steel = mat(new THREE.MeshStandardMaterial(high ? { color: 0xb9c0c8, metalness: 0.85, roughness: 0.28 } : { color: 0xc9d3df, metalness: 0.35, roughness: 0.32 }))
   const darkPlastic = mat(new THREE.MeshStandardMaterial({ color: 0x2b313a, roughness: 0.6 }))
   const lightPlastic = mat(new THREE.MeshStandardMaterial({ color: 0xe9edf2, roughness: 0.5 }))
@@ -79,7 +104,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
   const wood = mat(new THREE.MeshStandardMaterial({ color: 0xb98a5a, roughness: 0.75 }))
   const porcelain = mat(new THREE.MeshStandardMaterial({ color: 0xf7f7f4, roughness: 0.35 }))
   const shadowTex = radialTexture()
-  const shadowMat = mat(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, color: 0x0b1220, opacity: 0.5 }))
+  const shadowMat = mat(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, color: 0x050810, opacity: 0.65 }))
   const ringGeo = new THREE.RingGeometry(0.94, 1, 64) // a thin selection ring: it marked the object without drowning the bench
   ringGeo.rotateX(-Math.PI / 2)
   // Holder for hand tools standing on the bench: a 24 × 10 × 18 mm block with a slot.
@@ -100,9 +125,11 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
 
   const nodes = new Map()
   // Gas bubbles: clear in the middle, bright at the rim (same Fresnel-on-alpha idea as the glass), not white balls.
-  const bubbleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0, envMapIntensity: 2.2, depthWrite: false })
+  const bubbleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0, envMapIntensity: 2.2, depthWrite: false })
   bubbleMat.onBeforeCompile = sh => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `diffuseColor.a = clamp( diffuseColor.a + 0.85 * pow( 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ), 2.0 ), 0.0, 0.9 );
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `float bf = max( 0.0, 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ) );
+diffuseColor.a = clamp( diffuseColor.a + 0.85 * bf * bf, 0.0, 0.9 );
+outgoingLight = mix( outgoingLight, vec3( 0.93, 0.97, 1.0 ), 0.6 * bf * bf );
 #include <opaque_fragment>`)
   }
   bubbleMat.customProgramCacheKey = () => 'dlab-bubble-rim'
@@ -114,7 +141,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
   const partGeo = new THREE.BufferGeometry()
   partGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX * FLOC * 3), 3))
   partGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX * FLOC * 3), 3))
-  const partMesh = new THREE.Points(partGeo, new THREE.PointsMaterial({ size: 7.5 * S, map: flocTex, vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, sizeAttenuation: true }))
+  const partMesh = new THREE.Points(partGeo, new THREE.PointsMaterial({ size: 9.5 * S, map: flocTex, vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false, sizeAttenuation: true }))
   bubbleMesh.frustumCulled = partMesh.frustumCulled = false
   // Inside the vessel: after the liquid (1), before the glass shell (2), so the glass veils them like the liquid.
   bubbleMesh.renderOrder = 1.6
@@ -223,24 +250,40 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     c.width = 128
     c.height = 512
     const x = c.getContext('2d')
-    x.fillStyle = '#ffffff'
     x.font = 'bold 34px system-ui, sans-serif'
     x.textBaseline = 'middle'
+    x.lineJoin = 'round'
     const py = mL => 512 - (levelForVolume(o.type, mL) + 2) / (H + 4) * 512
     for (let i = 1; i * minor <= top + 1e-9; i += 1) {
       const mL = i * minor
       const isMajor = (mL % major) === 0
-      x.fillRect(0, py(mL) - (isMajor ? 2.5 : 1.5), isMajor ? 54 : 30, isMajor ? 5 : 3)
-      if (isMajor) x.fillText(String(mL), 60, py(mL))
+      const wTick = isMajor ? 54 : 30
+      const hTick = isMajor ? 5 : 3
+      const yTick = py(mL)
+      x.fillStyle = 'rgba(10, 20, 34, 0.82)'
+      x.fillRect(0, yTick - hTick / 2 - 1.5, wTick + 3, hTick + 3)
+      x.fillStyle = '#ffffff'
+      x.fillRect(0, yTick - hTick / 2, wTick, hTick)
+      if (isMajor) {
+        x.strokeStyle = 'rgba(10, 20, 34, 0.85)'
+        x.lineWidth = 6
+        x.strokeText(String(mL), 60, yTick)
+        x.fillText(String(mL), 60, yTick)
+      }
     }
-    x.font = '24px system-ui, sans-serif'
-    x.fillText('mL', 60, Math.max(20, py(top) - 34))
+    x.font = 'bold 24px system-ui, sans-serif'
+    const yUnit = Math.max(20, py(top) - 34)
+    x.strokeStyle = 'rgba(10, 20, 34, 0.85)'
+    x.lineWidth = 5
+    x.strokeText('mL', 60, yUnit)
+    x.fillStyle = '#ffffff'
+    x.fillText('mL', 60, yUnit)
     const tex = new THREE.CanvasTexture(c)
     tex.colorSpace = THREE.SRGBColorSpace
     const r = (hw(def, H * 0.5) + 1.45) * S
     // Open partial cylinder facing the default camera (+z, slightly left), drawn after the glass.
     const geo = new THREE.CylinderGeometry(r, r, (H + 4) * S, 24, 1, true, -0.55, 0.75)
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xf4f8ff }))
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xffffff }))
     m.position.y = (H + 4) * S / 2
     m.renderOrder = 3
     return m
@@ -331,10 +374,10 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     surface.rotation.x = -Math.PI / 2
     surface.renderOrder = 1
     // Bright meniscus line where the liquid meets the glass: makes the level readable from any angle.
-    const meniscus = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, seg), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }))
+    const meniscus = new THREE.Mesh(new THREE.RingGeometry(0.95, 1, seg), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }))
     meniscus.position.z = 0.0003
     surface.add(meniscus)
-    const settled = new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(0, 1), new THREE.Vector2(0.55, 0.92), new THREE.Vector2(0.88, 0.62), new THREE.Vector2(1, 0)], seg), new THREE.MeshStandardMaterial({ roughness: 0.95 }))
+    const settled = new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(0, 1), new THREE.Vector2(0.55, 0.92), new THREE.Vector2(0.88, 0.62), new THREE.Vector2(1, 0)], seg), new THREE.MeshStandardMaterial({ roughness: 0.88 }))
     settled.visible = false
     // Suspended precipitate clouds the whole liquid: a second pass over the same body.
     const haze = new THREE.Mesh(liquidGeo, new THREE.MeshStandardMaterial({ transparent: true, roughness: 1, metalness: 0, envMapIntensity: 0.3, side: THREE.DoubleSide, clippingPlanes: [plane], depthWrite: false }))
@@ -409,8 +452,8 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
         ]
         for (let mL = 0; mL <= 25; mL += 5) body.push(add(new THREE.BoxGeometry(9 * S, 0.7 * S, 0.5 * S), tickMat, (205 - 6 * mL) * S, 0, 8.6 * S))
         g.userData.proxy = body
-        g.userData.fill = add(new THREE.CylinderGeometry(7 * S, 7 * S, 1, 20), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }), 0)
-        g.userData.meniscus = add(new THREE.CylinderGeometry(7.1 * S, 7.1 * S, 0.9 * S, 20), new THREE.MeshBasicMaterial({ color: 0x1f3a57 }), 0)
+        g.userData.fill = add(new THREE.CylinderGeometry(7 * S, 7 * S, 1, 20), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.65, depthWrite: false }), 0)
+        g.userData.meniscus = add(new THREE.CylinderGeometry(7.2 * S, 7.2 * S, 1.1 * S, 20), buretteMeniscusMat, 0)
         break
       }
       case 'rod':
@@ -625,14 +668,18 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
   }
 
   // ── Camera framing: fit the objects into the part of the canvas not covered by drawers ──
+  const DOCK_H = 62
   const home = { pos: new THREE.Vector3(), target: new THREE.Vector3() }
   let lastInsets = { l: 0, r: 0, t: 0 }
+  let dragging = null
+  let orbiting = false
+  let pendingInsets = null
   function applyViewOffset(ins = lastInsets) {
     lastInsets = ins
     const w = Math.max(1, host.canvas.clientWidth)
     const h = Math.max(1, host.canvas.clientHeight)
     const dx = (ins.l - ins.r) / 2
-    const dy = ins.t / 2
+    const dy = (ins.t - DOCK_H) / 2
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) camera.clearViewOffset()
     else camera.setViewOffset(w, h, -dx, -dy, w, h)
   }
@@ -649,17 +696,23 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     const w = Math.max(1, host.canvas.clientWidth)
     const h = Math.max(1, host.canvas.clientHeight)
     const freeW = Math.max(0.3, (w - ins.l - ins.r) / w)
-    const freeH = Math.max(0.4, (h - ins.t - 70) / h)
+    const freeH = Math.max(0.4, (h - ins.t - DOCK_H - 12) / h)
     const vfov = camera.fov * Math.PI / 180
     const aspect = w / h
-    const spanX = (x1 - x0) + 0.35
-    const spanY = top + 0.9 // head-room above the tallest object: a vessel lifted to pour must stay in view (0.55 was tried: T02 lifted out of view)
-    const dist = Math.max(1.6, (spanX / 2) / (Math.tan(vfov / 2) * aspect * freeW) * 1.08, (spanY / 2) / (Math.tan(vfov / 2) * freeH) * 1.15)
-    const target = new THREE.Vector3((x0 + x1) / 2, Math.min(spanY * 0.34, 1.2), 0)
-    const dir = new THREE.Vector3(Math.sin(0.1), 0.48, Math.cos(0.1)).normalize() // from the front, a little above and to the side: depth without vessels hiding each other
+    // Never tighter than 26 cm across: a lone vessel must still have room to be dragged aside, and 9 cm of head-room
+    // keeps a lifted, pouring one in view.
+    const spanX = Math.max((x1 - x0) + 0.30, 2.6)
+    const headRoom = 0.9
+    const spanY = top + headRoom
+    const dist = Math.max(1.6,
+      (spanX / 2) / (Math.tan(vfov / 2) * aspect * freeW) * 1.08,
+      (spanY / 2) / (Math.tan(vfov / 2) * freeH) * 1.08)
+    const target = new THREE.Vector3((x0 + x1) / 2, Math.min(top * 0.48 + headRoom * 0.22, 2.2), 0)
+    const dir = new THREE.Vector3(Math.sin(0.08), 0.38, Math.cos(0.08)).normalize() // front-elevated: depth and meniscus visible while keeping vessels prominent
     return { pos: target.clone().addScaledVector(dir, dist), target }
   }
   function fit(ins, animate = true) {
+    if (dragging != null || orbiting) { if (ins) pendingInsets = ins; return }
     if (ins) applyViewOffset(ins)
     const f = frameFor(lastState)
     if (!f) return
@@ -675,7 +728,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
   controls.maxPolarAngle = 1.36
   controls.minAzimuthAngle = -1.0
   controls.maxAzimuthAngle = 1.0
-  controls.minDistance = 1.2 // 120 mm: close enough to inspect a sodium piece, not inside a vessel
+  controls.minDistance = 1.0 // 100 mm: close enough to inspect a sodium piece or coated nail, not inside a vessel
   controls.maxDistance = 16
   controls.zoomToCursor = true
   controls.keys = { LEFT: '', UP: '', RIGHT: '', BOTTOM: '' } // arrows are handled below (camera or selected object)
@@ -686,7 +739,19 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     t.y = Math.max(0.05, Math.min(2.4, t.y))
     t.z = Math.max(-0.6, Math.min(0.8, t.z))
   }
+  function flushPendingInsets() {
+    if (pendingInsets && dragging == null && !orbiting) {
+      const ins = pendingInsets
+      pendingInsets = null
+      applyViewOffset(ins)
+      host.requestRender()
+    }
+  }
+  const onOrbitStart = () => { orbiting = true }
+  const onOrbitEnd = () => { orbiting = false; flushPendingInsets() }
   controls.addEventListener('change', clampLimits)
+  controls.addEventListener('start', onOrbitStart)
+  controls.addEventListener('end', onOrbitEnd)
 
   // ── Per-frame update from the shared simulation state ─────────────────────
   let lastState = null
@@ -714,9 +779,21 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
       wireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p0, mid, p1), 24, 1.2 * S, 6), wireMat))
     }
   }
+  let themeDark = false
+  function setTheme(dark) {
+    if (dark === themeDark) return
+    themeDark = dark
+    wallMat.map = dark ? wallTexDark : wallTexLight
+    benchMat.color.setHex(dark ? 0x1f2939 : 0x2a3441)
+    glassUniforms.uDark.value = dark ? 1 : 0
+    labware.setTheme(dark)
+    tickMat.color.setHex(dark ? 0xe8f1ff : 0x162d47)
+    buretteMeniscusMat.color.setHex(dark ? 0xe8f1ff : 0x102338)
+  }
   function update(state, ui = {}) {
     lastState = state
     lastUi = ui
+    setTheme(ui.theme === 'dark')
     if (!framed) { fit(insets?.() || lastInsets, false); framed = true }
     updateWires(state)
     const alive = new Set()
@@ -981,7 +1058,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
           // A pale but real tint (≈ 0,2 M Cu²⁺, dilute Fe³⁺) needs body to read against the dark bench: the further the colour is
           // from the water tint the model gives, the more opaque (water itself stays clear).
           const tint = Math.hypot(c[0] - 222, c[1] - 238, c[2] - 250)
-          if (tint > 20) a = Math.max(a, Math.min(0.75, 0.3 + tint / 160))
+          if (tint > 20) a = Math.max(a, Math.min(0.86, 0.3 + tint / 150))
           if (holdsSolid) a = Math.min(a, 0.42)
         }
         const k = ((GH - 1 - j) * GW + i) * 4
@@ -1126,7 +1203,6 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     aim(e)
     return raycaster.ray.intersectPlane(benchPlane, hitPoint) ? [hitPoint.x / S, hitPoint.y / S] : null
   }
-  let dragging = null
   const canvas = host.canvas
   canvas.tabIndex = 0
   function onDown(e) {
@@ -1167,6 +1243,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     controls.enabled = true
     canvas.style.cursor = ''
     controller.up()
+    flushPendingInsets()
   }
   function onLeave() { onHover?.(null) }
   function onWheel(e) {
@@ -1270,6 +1347,8 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
       canvas.removeEventListener('wheel', onWheel, { capture: true })
       canvas.removeEventListener('keydown', onKey, true)
       controls.removeEventListener('change', clampLimits)
+      controls.removeEventListener('start', onOrbitStart)
+      controls.removeEventListener('end', onOrbitEnd)
       for (const node of nodes.values()) remove(node)
       nodes.clear()
       dropMesh.geometry.dispose()
@@ -1289,6 +1368,8 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
       for (const m of shared) { m.map?.dispose(); m.dispose() }
       envTex?.dispose()
       flocTex.dispose()
+      wallTexLight.dispose()
+      wallTexDark.dispose() // only the shown one hangs on wallMat
       host.dispose() // disposes remaining scene geometry/materials, renderer and controls
     }
   }
@@ -1300,16 +1381,16 @@ const hashZ = i => (((i * 2654435761) >>> 0) % 1000) / 500 - 1
 const subscript = f => String(f).replace(/(\d+)/g, d => [...d].map(ch => '₀₁₂₃₄₅₆₇₈₉'[ch]).join(''))
 
 // One 15 cm ceramic tile with grout lines (repeated by the material).
-function tileTexture() {
+function tileTexture(dark) {
   const c = document.createElement('canvas')
   c.width = c.height = 64
   const x = c.getContext('2d')
   const g = x.createLinearGradient(0, 0, 64, 64)
-  g.addColorStop(0, '#e9eef4')
-  g.addColorStop(1, '#dde4ec')
+  g.addColorStop(0, dark ? '#1b2536' : '#dbe4ef')
+  g.addColorStop(1, dark ? '#16202f' : '#cdd8e6')
   x.fillStyle = g
   x.fillRect(0, 0, 64, 64)
-  x.fillStyle = '#d4dbe4'
+  x.fillStyle = dark ? '#26334a' : '#bcc9da'
   x.fillRect(0, 63, 64, 1)
   x.fillRect(63, 0, 1, 64)
   const t = new THREE_NS.CanvasTexture(c)

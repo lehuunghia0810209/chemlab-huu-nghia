@@ -31,11 +31,11 @@ export function render(ctx, state, view, ui) {
   ctx.clearRect(0, 0, w, h)
   // Bench
   const [, benchSY] = toScreen(view, 0, 0)
-  ctx.fillStyle = dark ? '#121a29' : '#eef3f9'
+  ctx.fillStyle = dark ? '#121a29' : '#e3ebf5'
   ctx.fillRect(0, 0, w, benchSY)
-  ctx.fillStyle = dark ? '#1d2738' : '#d9e1ec'
+  ctx.fillStyle = dark ? '#26334a' : '#7d8da4'
   ctx.fillRect(0, benchSY, w, h - benchSY)
-  ctx.fillStyle = dark ? '#2b3850' : '#b9c6d8'
+  ctx.fillStyle = dark ? '#40537a' : '#56657d'
   ctx.fillRect(0, benchSY, w, 3)
   if (state.spill.mL > 0.05) {
     const r = Math.min(160, 12 + Math.sqrt(state.spill.mL) * 9) * view.zoom

@@ -98,6 +98,7 @@ for (const f of [0.1, 0.25, 0.5, 0.75, 0.9]) {
   const painted = tri.reduce((s, [a, k]) => s + (k < f ? a : 0), 0) / total
   assert.ok(Math.abs(painted - f) < 0.04, `coverage ${f} paints ${painted.toFixed(3)}`)
 }
+// The nail is drawn 1.55× long so it can be seen, which in a 25 mm radius beaker allows ≈0.38 rad of lean.
 // Pose: stays inside the vessel, stands in a tube, hangs from the tongs, lies on the bench.
 const nail = extra => ({ massG: 2, lx: 0, ly: 0, ...extra })
 for (const type of ['beaker100', 'beaker250', 'testTube', 'flask', 'cylinder', 'dish', 'evaporating']) {
@@ -105,13 +106,14 @@ for (const type of ['beaker100', 'beaker250', 'testTube', 'flask', 'cylinder', '
   for (const massG of [0.1, 2, 5]) for (const ly of [0, 15]) for (const at of [-0.7, -0.3, 0, 0.3, 0.7]) {
     const reach = Math.max(0, halfWidthAt(def, ly) - Math.cbrt(3 * massG / 7.874 / (4 * Math.PI)) * 10) // the engine's own limit for lx
     const lx = at * reach
-    const { length, lean } = nailPose({ massG, lx, ly }, { type })
+    const pose = nailPose({ massG, lx, ly }, { type })
+    const { length, lean } = pose
     const y = Math.min(innerHeight(def), ly + length * Math.cos(lean))
-    const x = Math.abs(lx + length * Math.sin(lean))
+    const x = Math.abs(pose.lx + length * Math.sin(lean))
     if (lean) assert.ok(x < halfWidthAt(def, y), `${type} ${massG} g at (${lx.toFixed(1)}, ${ly}): nail head ${x.toFixed(1)} mm, wall ${halfWidthAt(def, y).toFixed(1)} mm`)
   }
 }
-assert.ok(nailPose(nail(), { type: 'beaker100' }).lean > 0.5 && nailPose(nail(), { type: 'testTube' }).lean < 0.2)
+assert.ok(nailPose(nail(), { type: 'beaker100' }).lean > 0.3 && nailPose(nail(), { type: 'testTube' }).lean < 0.2)
 assert.equal(nailPose(nail({ holder: 'x' })).lean, 0)
 assert.ok(nailPose(nail()).lean > 1.4)
 console.log('Labware models: marks, cavities, copper coverage and nail pose OK')
