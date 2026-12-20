@@ -701,12 +701,21 @@ function emitBubbles(state, c, gas, mol, u, v) {
 }
 
 // ── Electrochemistry ─────────────────────────────────────────────────────
+// The beaker whose chloride solution the electrodes are dipped in (electrolysing it gives Cl₂), else null.
+export function chlorideCell(state, electrodesId) {
+  const el = byId(state, electrodesId)
+  const c = el && containerAt(state, el.x, el.y + 2)
+  return c && polarSurfaceY(c) >= el.y + 4 && (c.contents.ions['Cl-'] || 0) > 1e-7 ? c : null
+}
+
 export function stepElectro(state, h) {
   for (const p of state.objects) {
     if (p.type !== 'power') continue
     p.current = 0
     const wire = state.wires.find(w => w.from === p.id)
     const el = wire && byId(state, wire.to)
+    // A confirmation lasts only while that very cell stays live: lifting the electrodes, emptying or swapping ends it.
+    if (p.chlorineOk && chlorideCell(state, el?.id)?.id !== p.chlorineOk) delete p.chlorineOk
     if (!p.on || !el) { p.status = p.on ? 'Chưa nối dây tới điện cực.' : 'Đang tắt.'; continue }
     const c = containerAt(state, el.x, el.y + 2)
     if (!c || polarSurfaceY(c) < el.y + 4) { p.status = 'Điện cực chưa nhúng vào dung dịch' + (c && surfaceY(c) >= el.y + 4 ? ' (mới ở trong lớp dầu).' : '.'); continue }
@@ -744,6 +753,15 @@ export function stepElectro(state, h) {
     p.current = I
     p.status = I > 0 ? `Đang điện phân, I = ${vn(I, 2)} A.` : `Hiệu điện thế chưa đủ để điện phân (cần > ${vn(e.decomposition + e.overpotential, 2)} V).`
     if (!(I > 0) || V <= 0) continue
+    // Interlock: no Cl₂ unless the student confirmed for this very beaker. Dipping, dragging, pouring or loading a
+    // save can all start a live cell without any command that asks.
+    if (p.chlorineOk !== c.id) {
+      p.on = false
+      p.current = 0
+      p.status = 'Nguồn đã tự ngắt: dung dịch có Cl⁻ sẽ sinh khí Cl₂ độc. Bật lại nguồn để đọc cảnh báo và xác nhận.'
+      noteOnce(state, `cl2-interlock-${c.id}-${Math.round(state.t * 10)}`, p.status, 'warn')
+      continue
+    }
     let ne = I * h / FARADAY
     ne = Math.min(ne, cu * 2, cl)
     c.contents.ions['Cu2+'] = cu - ne / 2
@@ -791,10 +809,12 @@ export function stepElectro(state, h) {
     // metal gives a mixed potential, not the Nernst value of its couple: no voltage is invented.
     // Unmodelled chemistry in a half-cell (HNO₃, Fe³⁺, Ag⁺ on Zn, strong base on Zn…) is flagged on the container.
     const recent = x => x.s.sideRx && state.t - x.s.sideRx.t < 1.5
-    const busy = [zn, cu].find(x => recent(x) || x.c.unsupported || Object.values(x.s.coat || {}).some(v => v > 1e-7))
+    // Cu²⁺ with SCN⁻ precipitates in a way the model lacks, so its potential would be invented.
+    const scn = x => (x.c.contents.ions['Cu2+'] || 0) > 1e-7 && (x.c.contents.ions['SCN-'] || 0) > 1e-6
+    const busy = [zn, cu].find(x => recent(x) || scn(x) || x.c.unsupported || Object.values(x.s.coat || {}).some(v => v > 1e-7))
     if (busy) {
       const rule = recent(busy) && KINETIC.find(k => k.id === busy.s.sideRx.id)
-      const what = rule ? `có phản ứng phụ (${rule.equation})` : busy.c.unsupported ? 'nằm trong dung dịch có phản ứng chưa được mô hình hóa' : 'bị phủ kim loại khác'
+      const what = rule ? `có phản ứng phụ (${rule.equation})` : scn(busy) ? 'nằm trong dung dịch có Cu²⁺ và SCN⁻ (kết tủa đồng thiocyanat chưa được mô hình hóa)' : busy.c.unsupported ? 'nằm trong dung dịch có phản ứng chưa được mô hình hóa' : 'bị phủ kim loại khác'
       const M = busy.s.reagent === 'zn' ? 'Zn' : 'Cu'
       m.reading = null
       m.status = `Ngoài phạm vi mô hình: điện cực ${M} đang ${what}, nên thế điện cực không còn theo Nernst.`
@@ -813,11 +833,28 @@ export function stepElectro(state, h) {
 }
 
 // ── Main per-container step ──────────────────────────────────────────────
+// Things that happen on a real bench but not in this model: say so instead of staying silent.
+function limitNotes(state, c) {
+  const { ions, liquids } = c.contents
+  const has = (k, min = 1e-6) => (ions[k] || 0) > min
+  const say = (key, text) => noteOnce(state, `limit-${key}-${c.id}`, `Mô hình chưa hỗ trợ: ${text}`, 'observe')
+  if (has('MnO4-') && (liquids.ethanol || 0) > 0.05) say('kmno4-ethanol', 'KMnO₄ oxi hóa etanol (thực tế dung dịch bị mất màu).')
+  if ((liquids.oil || 0) > 0.05 && c.T > 60 && c.pH > 11) say('saponify', 'phản ứng xà phòng hóa dầu ăn trong kiềm nóng.')
+  const water = (liquids.water || 0) > 0.05 && c.pH != null
+  // Hydrogencarbonate sits near pH 8,3; carbonated water (acidic) and carbonate (alkaline) do not.
+  if (water && has('CO3') && (has('Na+') || has('K+')) && c.T > 90 && c.pH > 7.5 && c.pH < 9.5) say('bicarbonate-heat', 'NaHCO₃ bị nhiệt phân khi đun (thực tế thoát CO₂).')
+  if (c.residue && water && volumeOf(c) > 0.1) say('residue', 'cặn khô cũ hòa tan trở lại; lượng cặn này không vào dung dịch mới.')
+  if (water && has('OAc', 1e-4) && has('NH3', 1e-4) && c.pH > 5.5 && c.pH < 9.5) say('weak-weak-heat', 'nhiệt của phản ứng axit yếu với bazơ yếu; số chỉ nhiệt kế ở cốc này thấp hơn thực tế.')
+  if (water && c.pH > 8 && has('Ag+', 1e-7) && has('NH3', 1e-4) && state.objects.some(o => o.type === 'solid' && o.reagent === 'cu' && o.in === c.id && o.massG > 0)) say('cu-ammine', 'tốc độ Cu khử phức [Ag(NH₃)₂]⁺ (thực tế chậm hơn nhiều).')
+  if (water && c.T > 50 && state.objects.some(o => o.type === 'phMeter' && Math.abs(o.x - c.x) < EQUIPMENT[c.type].w / 2 && o.y >= c.y && o.y < polarSurfaceY(c))) say('hot-ph', 'pH của dung dịch nóng; số chỉ vẫn tính theo 25 °C.')
+}
+
 export function stepContainer(state, c, h) {
   const def = EQUIPMENT[c.type]
   const vis = c.vis
   ionHints(state, c)
   solventNotes(state, c)
+  limitNotes(state, c)
   // Pouring by tilt: liquid above what the tilted vessel can retain flows over the lower lip.
   if (Math.abs(c.angle) > 0.05 && c.condition !== 'UNUSABLE') {
     const vol = volumeOf(c)
@@ -943,13 +980,23 @@ const subFormula = f => f.replace(/(\d+)/g, d => [...d].map(ch => '₀₁₂₃�
 
 function crystallizeDry(state, c) {
   // Evaporated to dryness: dissolved ions become a residue on the bottom (reported, not modelled further).
+  // NH₃ with Cl⁻ not already claimed by a metal cation is NH₄Cl, which stays behind as a solid at these temperatures.
+  const all = c.contents.ions
+  const cationCharge = Object.entries(all).reduce((sum, [k, v]) => sum + (IONS[k]?.z > 0 && v > 0 ? IONS[k].z * v : 0), 0)
+  const nh4cl = Math.min(all.NH3 || 0, (all['Cl-'] || 0) - cationCharge)
+  if (nh4cl > 1e-7) {
+    c.residue = { ...(c.residue || {}) }
+    for (const ion of ['NH3', 'Cl-']) { c.residue[ion] = (c.residue[ion] || 0) + nh4cl; all[ion] -= nh4cl }
+    noteOnce(state, `dry-nh4cl-${c.id}`, `${label(c)} đã cạn: còn lại NH₄Cl rắn ở đáy.`)
+    c.dirty = true
+  }
   const ions = Object.entries(c.contents.ions).filter(([, v]) => v > 0)
   if (!ions.length) return
   // HCl, HNO₃, CH₃COOH, NH₃ (and I₂) leave with the vapour when nothing non-volatile holds them as a salt.
   const VOLATILE = ['Cl-', 'NO3-', 'OAc', 'NH3', 'I2']
   if (ions.every(([k]) => VOLATILE.includes(k) || IONS[k]?.z <= 0 && !['SO4', 'CO3'].includes(k))) {
     for (const [ion] of ions) delete c.contents.ions[ion]
-    noteOnce(state, `dry-${c.id}`, `${label(c)} đã bay hơi hết: axit hoặc amoniac dễ bay hơi không để lại chất rắn (hơi thoát ra ăn mòn, gây kích ứng).`)
+    if (!c.residue) noteOnce(state, `dry-${c.id}`, `${label(c)} đã bay hơi hết: axit hoặc amoniac dễ bay hơi không để lại chất rắn (hơi thoát ra ăn mòn, gây kích ứng).`)
     c.dirty = true
     return
   }

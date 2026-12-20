@@ -3,14 +3,12 @@
 import { solveH, aqueousLitres, polarPhase } from './chemistry.js'
 import { EQUIPMENT } from '../data/equipment.js'
 import { REAGENT_BY_ID } from '../data/materials.js'
-import { byId, containerAt, containerBelow, isContainer, volumeOf, label } from './processes.js'
+import { byId, containerAt, containerBelow, isContainer, volumeOf, label, chlorideCell } from './processes.js'
 
 const verdict = (level, reasons) => ({ level, reasons })
 
 function chlorineCheck(state, electrodesId, warn) {
-  const el = byId(state, electrodesId)
-  const c = el && state.objects.find(o => isContainer(o) && Math.abs(o.x - el.x) < EQUIPMENT[o.type].w / 2)
-  if (c && (c.contents.ions['Cl-'] || 0) > 0) warn.push('Điện phân dung dịch chứa Cl⁻ sinh khí Cl₂ độc: chỉ làm trong tủ hút, thời gian ngắn, dòng nhỏ.')
+  if (chlorideCell(state, electrodesId)) warn.push('Điện phân dung dịch chứa Cl⁻ sinh khí Cl₂ độc: chỉ làm trong tủ hút, thời gian ngắn, dòng nhỏ.')
 }
 
 export function assess(state, cmd) {

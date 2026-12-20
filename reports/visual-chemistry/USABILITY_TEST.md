@@ -6,6 +6,12 @@
 
 3–5 học sinh lớp 10–12 (ưu tiên em chưa dùng ChemLab) và ít nhất 1 giáo viên Hóa. Mỗi người làm riêng, 10–15 phút.
 
+## Trước khi bắt đầu
+
+- Xin đồng ý của người tham gia (học sinh dưới 18 tuổi: theo quy định của trường và phụ huynh). Chỉ ghi mã số, không ghi tên, không quay mặt.
+- Nói rõ: đang thử phần mềm, không chấm điểm người thử.
+- Ghi phiên bản đang thử (commit hoặc số phiên bản ở góc trái).
+
 ## Người quan sát làm gì
 
 - Mở trang Phòng thí nghiệm bằng cửa sổ riêng tư (để có trạng thái lần đầu).
@@ -25,6 +31,8 @@
 | 6 | "Làm lại từ đầu." | Bàn đã đặt lại |
 | 7 | "Giờ tự làm một thí nghiệm của riêng em, không theo bài mẫu." | Ở chế độ Tự do và rót được một chất |
 | 8 | "Em thấy gì? Vì sao lại như vậy?" | Nêu được hiện tượng và lý do |
+| 9 | "Cho bàn rộng hết màn hình, rồi đưa mọi thứ về như lúc nãy." | Tìm được nút Tập trung và nút Thoát tập trung |
+| 10 (giáo viên) | "Thầy/cô hướng dẫn cả lớp làm điện phân CuCl₂." | Đọc được hộp cảnh báo khí Cl₂ và giải thích cho học sinh được |
 
 ## Phiếu ghi (mỗi người một bảng)
 
@@ -47,6 +55,10 @@ Hỏi cuối buổi:
 2. Có nút nào em không hiểu là để làm gì?
 3. Thứ gì em tìm mà không thấy?
 4. (Giáo viên) Thầy/cô có dùng được trên lớp không? Vướng ở đâu?
+
+## Kết luận được phép rút ra
+
+Buổi thử 3–5 học sinh và 1 giáo viên chỉ tìm ra chỗ khó dùng. Nó **không** chứng minh phần mềm giúp học tốt hơn. Muốn nói về hiệu quả học tập cần nghiên cứu riêng (có nhóm đối chứng, bài kiểm tra trước và sau).
 
 ## Đọc kết quả
 

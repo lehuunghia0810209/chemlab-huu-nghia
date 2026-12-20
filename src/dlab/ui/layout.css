@@ -26,3 +26,8 @@ html.dlab-focus-lock .dlab-ghost { z-index: 51; }
   border: 0;
   border-radius: 0;
 }
+
+/* The one button that changes the whole layout: easy to find, and unmistakably on. */
+.dlab .dlab-head-actions [data-hd='focus'] { border: 2px solid var(--dlab-accent); font-weight: 600; gap: 6px }
+.dlab.dlab--focus .dlab-head-actions [data-hd='focus'] { background: var(--dlab-accent); color: #fff }
+@media (max-width: 640px) { .dlab .dlab-head-actions [data-hd='focus'] svg { display: none } }

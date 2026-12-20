@@ -55,6 +55,7 @@ export function createLayout(host, { isWide, reframe, announce, sync } = {}) {
     if (btn) {
       const span = btn.querySelector('span')
       if (span) span.textContent = focus ? 'Thoát tập trung' : 'Tập trung'
+      btn.title = focus ? 'Trở lại bố cục trước (phím T hoặc Esc)' : 'Ẩn các bảng và mở rộng bàn thí nghiệm (phím T, Esc để thoát)'
     }
     // What the full-window bench covers must not take keyboard focus.
     document.querySelectorAll('.app-sidebar, .app-topbar, .app-bottom-nav, .app-footer').forEach(el => { el.inert = focus })

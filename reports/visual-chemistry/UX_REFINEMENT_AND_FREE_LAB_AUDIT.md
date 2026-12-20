@@ -1,5 +1,7 @@
 # Tinh gọn giao diện phòng thí nghiệm và audit thí nghiệm tự do
 
+> Số liệu kiểm thử, ma trận và giới hạn mới nhất nằm trong [ACCEPTANCE_REPORT.md](ACCEPTANCE_REPORT.md).
+
 Commit: xem `git log` trên nhánh `feature/visual-chemistry` (commit chứa file này). Làm tiếp từ `469f0f9` (nằm trên `9ef7107`). Chưa push, chưa deploy; production vẫn là 7.1.1.
 
 ## 1. Thay đổi giao diện

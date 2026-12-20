@@ -5,7 +5,7 @@ import { REAGENT_BY_ID } from '../data/materials.js'
 import { emptyContents, reagentParcel, totalVolumeML, elementInventory } from './chemistry.js'
 import { assess } from './safety.js'
 import {
-  byId, isContainer, newVisual, refreshDerived, stepContainer, stepElectro, stepTools, stepDrops,
+  byId, isContainer, newVisual, refreshDerived, stepContainer, stepElectro, stepTools, stepDrops, chlorideCell,
   addParcel, transfer, takeFrom, containerAt, containerBelow, surfaceY, log, label, volumeOf, ROOM_T, solidRadiusMM
 } from './processes.js'
 
@@ -177,6 +177,8 @@ const COMMANDS = {
     const p = byId(state, id)
     if (on != null) p.on = Boolean(on)
     if (volts != null && Number.isFinite(Number(volts))) p.volts = Math.max(0, Math.min(12, Number(volts))) // a cleared input keeps the last voltage (was NaN V / NaN A)
+    // apply() runs only after the safety check, so a chloride cell live right now is one the student confirmed.
+    p.chlorineOk = p.on ? chlorideCell(state, state.wires.find(w => w.from === p.id)?.to)?.id : undefined
     log(state, `Nguồn điện ${p.on ? 'bật' : 'tắt'}, ${p.volts} V.`, 'action')
   },
   wire(state, { from, to }) {
@@ -185,6 +187,7 @@ const COMMANDS = {
     const existing = state.wires.filter(w => w.from === from)
     if (existing.length >= max) state.wires.splice(state.wires.indexOf(existing[0]), 1)
     state.wires.push({ from, to })
+    if (src.type === 'power' && src.on) src.chlorineOk = chlorideCell(state, to)?.id
     log(state, `Nối dây từ ${label(src)} tới ${label(byId(state, to)) || 'vật'}.`, 'action')
   },
   link(state, { id, a, b }) {
@@ -361,6 +364,7 @@ export function createSim(seed) {
     },
     load(data) {
       sim.state = data
+      for (const o of sim.state.objects) if (o.type === 'power') delete o.chlorineOk // a saved file cannot confirm for the student
       if (!Array.isArray(sim.state.events)) sim.state.events = [] // saves from before the Foundation
       sim.history = []
       sim.future = []

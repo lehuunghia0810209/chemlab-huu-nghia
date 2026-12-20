@@ -2005,7 +2005,7 @@ function template() {
       </div>
       <div class="dlab-head-actions">
         <button type="button" class="dlab-btn" data-hd="view3d" aria-pressed="false">Xem 3D</button>
-        <button type="button" class="dlab-btn" data-hd="focus" title="Ẩn các bảng và mở rộng bàn thí nghiệm (phím T, Esc để thoát)"><span>Tập trung</span></button>
+        <button type="button" class="dlab-btn" data-hd="focus" title="Ẩn các bảng và mở rộng bàn thí nghiệm (phím T, Esc để thoát)">${icon('fit')}<span>Tập trung</span></button>
         <button type="button" class="dlab-btn dlab-btn--icon" data-hd="help" aria-label="Hướng dẫn sử dụng" title="Hướng dẫn sử dụng">${icon('help')}</button>
         <details class="dlab-menu">
           <summary class="dlab-btn dlab-btn--icon" aria-label="Thêm tùy chọn" title="Thêm tùy chọn">${icon('more')}</summary>

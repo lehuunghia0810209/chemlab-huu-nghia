@@ -379,7 +379,7 @@ function audit(group, id, fn) {
   }
   catch (err) {
     const msg = String(err?.message || err).replace(/\r?\n/g, ' | ')
-    if (KNOWN.has(id)) { knownCount += 1; console.log(`KNOWN ${group} :: ${id} :: ${msg}`); return }
+    if (KNOWN.has(id) && err?.code === 'ERR_ASSERTION') { knownCount += 1; console.log(`KNOWN ${group} :: ${id} :: ${msg}`); return }
     failed += 1
     console.log(`FAIL ${group} :: ${id} :: ${msg}`)
   }
@@ -1985,11 +1985,16 @@ audit('electrochemistry', 'save-load-electrolysis', seed => {
   const ref = mk(); ref.b.sim.runFor(60)
   const res = mk(); res.b.sim.runFor(20)
   res.b.sim.load(restore(snapshot(res.b.s())))
+  // Loading never carries the chlorine confirmation: the supply trips and the student switches it on again.
+  res.b.sim.runFor(0.05)
+  const power = res.b.s().objects.find(o => o.type === 'power')
+  assert.equal(power.on, false, 'a loaded live cell switches itself off')
+  res.b.ok({ type: 'power', id: power.id, on: true, volts: 6 }, { confirmed: true })
   res.b.sim.runFor(40)
   near(res.b.obj(res.elId).cuDeposit, ref.b.obj(ref.elId).cuDeposit, 1e-12, 'Cu deposit identical')
   near(res.b.s().gas.Cl2, ref.b.s().gas.Cl2, 1e-12, 'Cl2 identical')
   verifyInvariants(ref.b); verifyInvariants(res.b, { skipStrict: true })
-  return 'exact determinism across snapshot/restore'
+  return 'same result after reload and confirming again'
 })
 
 audit('electrochemistry', 'no-reaction-wrong-electrolyte-and-cell', seed => {
@@ -2812,7 +2817,7 @@ audit('lab-techniques', 'boil-dry-redissolve-residue', seed => {
 })
 
 // Suspected scientific bug P2: boiling NH4Cl (HCl + NH3) dry deletes Cl- & NH3 as "volatile acid/ammonia", breaking element conservation!
-audit('lab-techniques', 'boil-dry-nh4cl-conservation', 'boil-dry-redissolve-residue', seed => {
+audit('lab-techniques', 'boil-dry-nh4cl-conservation', seed => {
   const b = createBench(seed)
   const burner = b.put('burner', 200)
   const ev = b.put('evaporating', 400); b.fill(ev, 'hcl', 0.5); b.fill(ev, 'nh3', 0.5) // 0.25 mmol NH4Cl

@@ -234,6 +234,41 @@ const SCENARIOS = [
         lab.select(id)
       })
       await page.waitForFunction(() => window.ChemLabDynamicLab.events().length > 0)
+      const fab = page.locator('.dlab-fab--side')
+      if (await fab.isVisible()) await fab.click()
+      await page.waitForSelector('.dlab-obs-block', { state: 'visible' })
+      await page.waitForTimeout(500)
+    }
+  },
+  // Buttons that older builds do not have are skipped, so the same audit can measure a baseline.
+  {
+    name: 'lab focus layout',
+    view: 'lab',
+    async setup(page) {
+      await page.waitForFunction(() => window.ChemLabDynamicLab?.ready, null, { timeout: 45000 })
+      const focus = page.locator('[data-hd="focus"]')
+      if (await focus.count()) await focus.click()
+      await page.waitForTimeout(500)
+    }
+  },
+  {
+    name: 'lab cabinet',
+    view: 'lab',
+    async setup(page) {
+      await page.waitForFunction(() => window.ChemLabDynamicLab?.ready, null, { timeout: 45000 })
+      const fab = page.locator('.dlab-fab--lib')
+      if (await fab.isVisible()) await fab.click()
+      await page.waitForTimeout(500)
+    }
+  },
+  {
+    // Separate from the cabinet: on a phone its bottom sheet covers the dock.
+    name: 'lab speed choices',
+    view: 'lab',
+    async setup(page) {
+      await page.waitForFunction(() => window.ChemLabDynamicLab?.ready, null, { timeout: 45000 })
+      const speed = page.locator('.dlab-speed > summary')
+      if (await speed.count()) await speed.click()
       await page.waitForTimeout(500)
     }
   },
