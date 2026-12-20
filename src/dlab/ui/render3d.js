@@ -161,7 +161,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
 
   const labware = createLabwareModels(THREE, { high, mat, noPick })
   // Ids start again at o1 in every lab, experiment or save: a node is reused only for the same kind of object.
-  const nodeKind = o => `${o.type}|${o.stock ? 1 : 0}|${o.reagent || ''}`
+  const nodeKind = o => `${o.type}|${o.stock ? 1 : 0}|${o.type === 'burette' ? '' : o.reagent || ''}` /* a burette looks the same whatever it is filled with */
 
   // ── Geometry builders ──────────────────────────────────────────────────────
   // Visual half-width: equals the simulation profile, except test tubes get a round bottom.
@@ -510,6 +510,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
       arm.position.set(0, gy, -STAND_Z / 2)
       pole.position.z = base.position.z = -STAND_Z
       stand.add(base, pole, arm)
+      if (o.type === 'burette') stand.rotation.y = -Math.PI / 2 // beside the flask: behind it the base plate showed through the glass
       for (const m of [base, pole, arm]) m.raycast = noPick // scenery: never takes a click (hidden meshes are still ray-tested)
       stand.userData = { base, pole, gy }
       g.add(stand)
@@ -741,7 +742,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
         if (c) node.position.set((c.x + o.lx) * S, (c.y + o.ly + 2) * S, 0)
         else node.position.set(o.x * S, o.y * S, 0)
         const f = coatCoverage(o)
-        const coatColor = o.coat?.Ag ? [200, 200, 205] : [190, 90, 50]
+        const coatColor = o.coat?.Ag ? [200, 200, 205] : [165, 60, 28] // Cu: dark red-brown, or it reads salmon through the lit liquid
         const base = node.userData.body.userData.base
         node.userData.body.userData.mat.color.setRGB(...base.map((v, i) => (v + (coatColor[i] - v) * f) / 255), SRGB)
         if (node.userData.nail && o.massG > 0) placeNail(node, o, c, f, coatColor)
@@ -960,6 +961,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     const x = liq.tex.getContext('2d')
     const img = liq.img || (liq.img = x.createImageData(GW, GH))
     let sum = [0, 0, 0, 0]
+    const holdsSolid = lastState?.objects.some(s => s.type === 'solid' && s.in === o.id) // a piece in the liquid must stay readable
     for (let j = 0; j < GH; j += 1) {
       for (let i = 0; i < GW; i += 1) {
         const isOil = (j + 0.5) / GH > aqFrac || (j + 0.5) / GH < oilFrac
@@ -980,6 +982,7 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
           // from the water tint the model gives, the more opaque (water itself stays clear).
           const tint = Math.hypot(c[0] - 222, c[1] - 238, c[2] - 250)
           if (tint > 20) a = Math.max(a, Math.min(0.75, 0.3 + tint / 160))
+          if (holdsSolid) a = Math.min(a, 0.42)
         }
         const k = ((GH - 1 - j) * GW + i) * 4
         img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]
@@ -1174,10 +1177,10 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
   }
   function onKey(e) {
     if (!controller) return
-    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && controller.hasSelection() && lastSel) {
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && lastState) {
       e.preventDefault()
       e.stopImmediatePropagation()
-      api.focus(lastSel)
+      api.focus(controller.hasSelection() ? lastSel : null)
       return
     }
     // Arrows: move the selected object (as in 2D); without a selection they orbit the camera.
@@ -1222,16 +1225,31 @@ export function create3dView(container, { quality = 'high', onPick, onHover, con
     reframe: ins => { applyViewOffset(ins); host.requestRender() },
     home: () => host.resetView(),
     camera: () => ({ pos: camera.position.toArray(), target: controls.target.toArray() }),
-    // Fly to the selected object, keeping the current viewing direction; close enough to see a small piece.
-    focus(id) {
+    // Close-up of the experiment: the selected object, or the working vessel when the selection is only a means to it
+    // (a bottle, the tongs, a solid lying in a vessel) or there is none. Keeps the viewing direction; only on request.
+    focus(id, ins = lastInsets) {
+      if (dragging != null) return false // never move the bench under a carried object
+      const objs = lastState?.objects || []
+      let o = objs.find(x => x.id === id)
+      if (!o || o.type === 'bottle' || o.type === 'tongs' || (o.type === 'solid' && o.in)) {
+        const vessels = objs.filter(x => isContainer(x) && !x.stock && x.type !== 'bottle')
+        o = vessels.find(x => x.id === o?.in)
+          || vessels.find(x => Object.values(x.activeReactions || {}).some(t => lastState.t - t < 6))
+          || (vessels.length === 1 ? vessels[0] : o)
+      }
+      if (!o || !nodes.get(o.id)?.visible) return false
       // Sized from the object's own dimensions: a node's bounding box also holds invisible helpers.
-      const o = lastState?.objects.find(x => x.id === id)
-      if (!o || !nodes.get(id)) return false
       const def = o.type === 'solid' ? { w: 2 * solidRadiusMM(o), h: 2 * solidRadiusMM(o) } : EQUIPMENT[o.type]
-      const target = new THREE.Vector3(o.x * S, (o.y + def.h / 2) * S, 0)
-      const size = Math.hypot(def.w, def.h) * S
+      applyViewOffset(ins)
+      const w = Math.max(1, host.canvas.clientWidth)
+      const h = Math.max(1, host.canvas.clientHeight)
+      const half = Math.tan(camera.fov * Math.PI / 360)
+      const dist = Math.max(controls.minDistance,
+        def.w * S * 0.75 / (half * (w / h) * Math.max(0.3, (w - ins.l - ins.r) / w)),
+        def.h * S * 0.76 / (half * Math.max(0.4, (h - ins.t - 70) / h)))
+      const target = new THREE.Vector3(o.x * S, (o.y + def.h * 0.4) * S, 0)
       const dir = camera.position.clone().sub(controls.target).normalize()
-      host.flyTo(target.clone().addScaledVector(dir, Math.max(controls.minDistance, size * 2.6)), target, 480)
+      host.flyTo(target.clone().addScaledVector(dir, dist), target, 480)
       return true
     },
     // Test/automation hook: screen position of a world point, so 3D journeys can drive real pointer events.

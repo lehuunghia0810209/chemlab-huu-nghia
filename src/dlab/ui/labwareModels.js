@@ -87,8 +87,8 @@ float g = 0.6 * grain( vAt * 400.0 ) + 0.4 * grain( vAt * 900.0 ); // 0.25 and 0
 float coat = uCoat <= 0.0 ? 0.0 : uCoat >= 1.0 ? 1.0 : smoothstep( -0.05, 0.05, uCoat - vRank + 0.08 * ( g - 0.5 ) );
 coat *= 1.0 - smoothstep( uWetTop - 0.008, uWetTop + 0.008, vAt.y + 0.012 * ( g - 0.5 ) ); // copper only where the solution reached
 diffuseColor.rgb = mix( diffuseColor.rgb, uCoatColor * ( 0.6 + 0.55 * g ), coat );`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.7, coat );')
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix( metalnessFactor, 0.35, coat );')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.85, coat );')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix( metalnessFactor, 0.2, coat );')
     }
     m.customProgramCacheKey = () => 'dlab-coated-iron'
     return m
@@ -195,7 +195,8 @@ export function placeNail(node, o, vessel, coverage, coatColor) {
   through.visible = through.material.opacity > 0.02
   const { uCoat, uCoatColor, uWetTop } = node.userData.nail.material.userData.uniforms
   // Copper only as high as the solution reached (engine coatTop); nails from older saves have none and show it all over.
-  uWetTop.value = o.coatTop > 0 ? o.coatTop / Math.max(1, length * (vessel ? Math.cos(lean) : 1)) * NAIL * S : 10
+  if (!(o.coatTop > 0)) uWetTop.value = 10
+  else if (vessel) uWetTop.value = o.coatTop / Math.max(1, length * Math.cos(lean)) * NAIL * S // kept once the nail is lifted out
   uCoat.value = coverage
   uCoatColor.value.setRGB(...coatColor.map(c => c / 255), 'srgb')
 }

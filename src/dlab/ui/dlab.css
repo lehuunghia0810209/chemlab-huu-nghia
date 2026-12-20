@@ -6,7 +6,7 @@
   --dlab-panel-2: var(--surface-2, #16213a);
   --dlab-text: var(--text-primary, #e8eef8);
   --dlab-muted: var(--text-secondary, #a8b4c8);
-  --dlab-accent: var(--interactive, #3b82f6);
+  --dlab-accent: var(--accent-fill, #2563eb); /* white text needs 4.5:1 */
   --dlab-warn: var(--status-warning, #d97706);
   --dlab-danger: var(--status-danger, #dc2626);
   --dlab-ok: var(--status-success, #16a34a);
@@ -99,10 +99,12 @@
 }
 .dlab-btn:hover:not(:disabled) { border-color: var(--dlab-accent) }
 .dlab-btn:disabled { opacity: .5; cursor: not-allowed }
-.dlab-btn:focus-visible, .dlab-in:focus-visible, .dlab-canvas:focus-visible, .dlab-lib-item:focus-visible, .dlab-choice:focus-visible, .dlab select:focus-visible, .dlab-tilt input:focus-visible, .dlab-menu summary:focus-visible, .dlab-3d canvas:focus-visible, .dlab-journal summary:focus-visible {
-  outline: 2px solid var(--focus-ring, #60a5fa);
+.dlab-btn:focus-visible, .dlab-in:focus-visible, .dlab-canvas:focus-visible, .dlab-lib-item:focus-visible, .dlab-choice:focus-visible, .dlab select:focus-visible, .dlab-tilt input:focus-visible, .dlab-menu summary:focus-visible, .dlab-3d canvas:focus-visible, .dlab-journal summary:focus-visible, .dlab-details summary:focus-visible, .dlab-exp summary:focus-visible {
+  outline: 2px solid var(--focus-outline, #60a5fa);
   outline-offset: 2px;
 }
+/* the stage clips its overflow: draw the ring inside the canvas, above its pixels */
+.dlab .dlab-canvas:focus-visible, .dlab .dlab-3d canvas:focus-visible { outline-offset: -3px; box-shadow: none }
 .dlab-btn--accent { background: var(--dlab-accent); border-color: var(--dlab-accent); color: #fff }
 .dlab-btn--warn { background: var(--dlab-warn); border-color: var(--dlab-warn); color: #111 }
 .dlab-btn--ghost { background: transparent }
@@ -175,7 +177,7 @@
 .dlab-tabs::-webkit-scrollbar { display: none }
 .dlab-tab { flex: none; min-height: 32px; padding: 0 .65rem; border: 1px solid var(--dlab-line); border-radius: var(--radius-full, 999px); background: transparent; color: var(--dlab-muted); font: inherit; font-size: var(--text-xs, .8125rem); cursor: pointer }
 .dlab-tab[aria-selected='true'] { background: var(--dlab-accent); border-color: var(--dlab-accent); color: #fff }
-.dlab-tab:focus-visible { outline: 2px solid var(--focus-ring, #60a5fa); outline-offset: 2px }
+.dlab-tab:focus-visible { outline: 2px solid var(--focus-outline, #60a5fa); outline-offset: 2px }
 .dlab-lib-list { list-style: none; margin: 0; padding: 0 2px 0 0; overflow-y: auto; display: grid; gap: 4px; align-content: start; flex: 1; min-height: 0 }
 .dlab-lib-item { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: .3rem .5rem; border: 1px solid transparent; border-radius: var(--radius-sm, 8px); background: transparent; color: var(--dlab-text); font: inherit; cursor: grab; touch-action: none }
 .dlab-lib-item:hover { border-color: var(--dlab-line); background: var(--dlab-panel-2) }
@@ -192,7 +194,7 @@
 .dlab-groups { display: flex; flex-wrap: wrap; gap: 4px }
 .dlab-chip { min-height: 26px; padding: 0 .5rem; border: 1px solid var(--dlab-line); border-radius: var(--radius-full, 999px); background: transparent; color: var(--dlab-text); font: inherit; font-size: var(--text-xs, .8125rem); cursor: pointer }
 .dlab-chip[aria-pressed='true'] { border-color: var(--dlab-accent); background: var(--dlab-panel-2); box-shadow: inset 0 0 0 1px var(--dlab-accent); font-weight: 600 }
-.dlab-chip:focus-visible { outline: 2px solid var(--focus-ring, #60a5fa); outline-offset: 2px }
+.dlab-chip:focus-visible { outline: 2px solid var(--focus-outline, #60a5fa); outline-offset: 2px }
 .dlab-lib-count { color: var(--dlab-muted); font-size: var(--text-xs, .8125rem) }
 .dlab-lib-group { position: sticky; top: 0; z-index: 1; margin-top: 4px; padding: 4px 2px; background: var(--dlab-float); color: var(--dlab-muted); font-size: var(--text-xs, .8125rem); font-weight: 700; text-transform: uppercase; letter-spacing: .04em }
 .dlab-ghost { position: fixed; z-index: 1000; pointer-events: none; padding: .35rem .6rem; border-radius: var(--radius-sm, 8px); background: var(--dlab-accent); color: #fff; font-size: var(--text-sm, .875rem) }
@@ -467,7 +469,7 @@
 /* Lesson intro: folded by default so the steps and the bench stay in view. */
 .dlab-intro { margin: 0; font-size: var(--text-sm, .875rem) }
 .dlab-intro summary { cursor: pointer; color: var(--dlab-text); font-weight: 600; padding: 4px 0 }
-.dlab-intro summary:focus-visible { outline: 2px solid var(--focus-ring, #60a5fa); outline-offset: 2px }
+.dlab-intro summary:focus-visible { outline: 2px solid var(--focus-outline, #60a5fa); outline-offset: 2px }
 .dlab-intro p { margin: .35rem 0 }
 
 /* Sandbox discovery list */

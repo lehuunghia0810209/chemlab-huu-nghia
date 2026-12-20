@@ -223,10 +223,18 @@ const SCENARIOS = [
     name: 'lab with reaction',
     view: 'lab',
     async setup(page) {
-      for (const id of ['cuso4', 'naoh']) {
-        await page.click(`.reagent-card[data-reagent="${id}"]`)
-        await page.click('#add-reagent')
-      }
+      // The unified lab: put CuSO4 + NaOH in a beaker through its test hook, then open the observation panel.
+      await page.waitForFunction(() => window.ChemLabDynamicLab?.ready, null, { timeout: 45000 })
+      await page.evaluate(() => {
+        const lab = window.ChemLabDynamicLab
+        const send = cmd => { const r = lab.dispatch(cmd, { confirmed: true }); if (r.outcome !== 'APPLIED') throw new Error(`${cmd.type}: ${r.outcome}`); return r }
+        const { id } = send({ type: 'add', equipmentType: 'beaker100', x: 200, y: 0 })
+        send({ type: 'addReagentTo', id, reagent: 'cuso4', mL: 20 })
+        send({ type: 'addReagentTo', id, reagent: 'naoh', mL: 20 })
+        lab.select(id)
+      })
+      await page.waitForFunction(() => window.ChemLabDynamicLab.events().length > 0)
+      await page.waitForTimeout(500)
     }
   },
   {

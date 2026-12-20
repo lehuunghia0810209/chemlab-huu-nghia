@@ -1168,4 +1168,4 @@
 }
 .dlab-entry span { color: var(--text-secondary, inherit); font-size: var(--text-sm, .875rem) }
 .dlab-entry:hover { border-color: var(--text-primary, #fff) }
-.dlab-entry:focus-visible { outline: 2px solid var(--focus-ring, #60a5fa); outline-offset: 2px }
+.dlab-entry:focus-visible { outline: 2px solid var(--focus-outline, #60a5fa); outline-offset: 2px }

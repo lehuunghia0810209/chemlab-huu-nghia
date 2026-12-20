@@ -1036,6 +1036,7 @@ export function homogenize(c) {
   c.vis.base = null
   c.vis.prev = c.vis.target
   c.vis.displayed = c.vis.target
+  c.vis.lastInject = -99 // prepared before the student arrived: no ripples or splash
 }
 
 export function fieldMean(c) {

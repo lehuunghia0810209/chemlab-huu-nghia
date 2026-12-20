@@ -139,10 +139,10 @@ export function initDynamicLab(host, opts = {}) {
     if (hiddenObject()) fitView()
   }
   // Ids start again at o1 on a new bench: anything remembered by id belongs to the old one.
-  const forgetIds = () => { ui.suckFrom = {}; ui.laidOut = {} }
+  const forgetIds = () => { ui.suckFrom = {}; ui.laidOut = {}; ui.tilting = null; ui.held = null }
   function loadSim(state) { forgetIds(); ui.userView = false; ui.framePending = true; sim.load(state) }
   function resetSim() { forgetIds(); ui.userView = false; ui.framePending = true; if (ui.guided) { ui.guided.done = []; ui.guided.doneH = [] } sim.reset() }
-  function flushFrame() { if (ui.framePending && !drag) { ui.framePending = false; fitView() } }
+  function flushFrame() { if (ui.framePending && !drag) { ui.framePending = false; fitView(); three?.fit?.(insets()) } }
   function reframe() { if (ui.framePending) flushFrame(); else maybeFit(); three?.reframe?.(insets()) }
   // Resize in the next frame: resizing the canvas inside the observer callback (e.g. when the bench is shown again after the
   // guided chooser) re-triggers the observer and the browser reports "ResizeObserver loop completed…".
@@ -152,7 +152,7 @@ export function initDynamicLab(host, opts = {}) {
 
   let frame = null
   let last = performance.now()
-  const visible = () => !document.hidden && host.offsetParent !== null
+  const visible = () => !document.hidden && host.getClientRects().length > 0 // not offsetParent: null in fullscreen
   function loop(now) {
     frame = null
     if (!visible()) return
@@ -1260,7 +1260,7 @@ export function initDynamicLab(host, opts = {}) {
     if (b.dataset.tb === 'reset') { if (await confirmDialog('Đặt lại thí nghiệm?', ['Bàn thí nghiệm sẽ trở về trạng thái ban đầu. Có thể hoàn tác.'])) resetSim() }
     if (b.dataset.tb === 'fit') { ui.userView = false; fitView(); three?.fit?.(insets()) }
     if (b.dataset.tb === 'home3d') three?.home?.()
-    if (b.dataset.tb === 'focus3d' && ui.selected) three?.focus?.(ui.selected)
+    if (b.dataset.tb === 'focus3d' && three && !three.focus(ui.selected, insets())) toast('Chọn một cốc hoặc vật trên bàn rồi bấm “Nhìn vật chọn”.')
     if (b.dataset.tb === 'labels') {
       ui.labels = { all: 'auto', auto: 'off', off: 'all' }[ui.labels]
       try { localStorage.setItem('chemlab-dlab-labels', ui.labels) } catch {}
@@ -1273,7 +1273,7 @@ export function initDynamicLab(host, opts = {}) {
   function syncLabelButton() {
     const b = $('[data-tb="labels"]')
     b.querySelector('span').textContent = `Nhãn: ${LABEL_MODES[ui.labels]}`
-    b.setAttribute('aria-label', `Nhãn tên vật: ${LABEL_MODES[ui.labels]} (bấm để đổi)`)
+    b.setAttribute('aria-label', `Nhãn: ${LABEL_MODES[ui.labels]} — tên vật, bấm để đổi`)
   }
   syncLabelButton()
 
@@ -1461,8 +1461,10 @@ export function initDynamicLab(host, opts = {}) {
     ;(ui.laidOut ||= {})[exp.id] = made
     const btn = $(`.dlab-discover-pane [data-experiment="${exp.id}"]`)
     if (btn) btn.textContent = 'Bày lại'
+    sim.state.streams.length = 0 // the starting solutions are already in the vessels: nothing is pouring
     ui.userView = false
     fitView()
+    three?.fit?.(insets())
     if (first) select(first)
     toast(`${exp.title} — đã bày dụng cụ. Bước 1: ${exp.steps[0].text}`)
     announce(`Đã bày dụng cụ cho thí nghiệm ${exp.title}. Bước 1: ${exp.steps[0].text}`)
@@ -1488,8 +1490,10 @@ export function initDynamicLab(host, opts = {}) {
       next = r.id
       task = `Dùng ${EQUIPMENT[reagent.tool].name.toLowerCase()} lấy ${reagent.name} (khoảng ${String(d.solid[1]).replace('.', ',')} g) rồi thả vào ${vName}.`
     }
+    sim.state.streams.length = 0
     ui.userView = false
     fitView()
+    three?.fit?.(insets())
     if (next) select(next)
     toast(`${entry.title} — đã bày dụng cụ. Việc của bạn: ${task}`)
     announce(`Đã bày dụng cụ cho thí nghiệm ${entry.title}. ${task}`)
@@ -2026,7 +2030,7 @@ function template() {
         <button type="button" class="dlab-btn" data-tb="fit" title="Đưa toàn bộ dụng cụ vào khung nhìn">${icon('fit')}<span>Vừa khung</span></button>
         <button type="button" class="dlab-btn" data-tb="labels">${icon('tag')}<span>Nhãn: Tất cả</span></button>
         <button type="button" class="dlab-btn dlab-btn--cam" data-tb="home3d" hidden title="Góc mặc định: đưa camera 3D về góc nhìn ban đầu">${icon('home')}<span>Góc mặc định</span></button>
-        <button type="button" class="dlab-btn dlab-btn--cam" data-tb="focus3d" hidden title="Nhìn vật chọn: phóng camera tới vật đang chọn (phím F)">${icon('search')}<span>Nhìn vật chọn</span></button>
+        <button type="button" class="dlab-btn dlab-btn--cam" data-tb="focus3d" hidden title="Nhìn vật chọn: phóng camera tới cốc thí nghiệm hoặc vật đang chọn (phím F)">${icon('search')}<span>Nhìn vật chọn</span></button>
       </footer>
       <figure class="dlab-loupe" hidden><canvas aria-hidden="true"></canvas><figcaption>Phóng to vùng phản ứng <span class="dlab-loupe-x"></span></figcaption><button type="button" class="dlab-btn dlab-btn--icon dlab-btn--ghost" data-loupe-close aria-label="Ẩn khung phóng to">${icon('close')}</button></figure>
       <section class="dlab-coach" role="dialog" aria-modal="false" aria-labelledby="dlab-coach-title" hidden></section>

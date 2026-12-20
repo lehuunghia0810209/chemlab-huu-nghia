@@ -1,37 +1,41 @@
-// Before/after media of the five focus experiments, same commands and viewport on two builds.
-//   node scripts/visual-before-after.mjs <url> <label>      e.g. https://chemlab-edulab.pages.dev/ before
-// Writes reports/visual-chemistry/<label>/<scene>.png and <scene>.webm (3D, 1366×768, light).
+// Before/after media of the five focus experiments: same commands at the same simulation times and viewport on two builds.
+//   node scripts/visual-before-after.mjs <url> <label> [1366x768] [light|dark] [reduce]
+// Writes reports/visual-chemistry/<label>/<scene>.png (bench as framed) and <scene>-close.png (“Nhìn vật chọn” on the vessel).
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const [url, label] = process.argv.slice(2)
-if (!url || !label) throw new Error('usage: visual-before-after.mjs <url> <label>')
+const [url, label, size = '1366x768', theme = 'light', motion] = process.argv.slice(2)
+if (!url || !label) throw new Error('usage: visual-before-after.mjs <url> <label> [WxH] [light|dark] [reduce]')
+const [width, height] = size.split('x').map(Number)
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const out = path.join(root, 'reports', 'visual-chemistry', label)
 await fs.mkdir(out, { recursive: true })
 
 const add = (type, x, extra = {}) => ({ type: 'add', equipmentType: type, x, y: 0, ...extra })
 const fill = (id, reagent, mL) => ({ type: 'addReagentTo', id, reagent, mL })
-// Each scene: set-up commands ($n = id returned by the n-th command), then timed actions [waitMs, command]; `shot` is when the still is taken.
+const drop = (reagent, massG) => [[0.1, { type: 'move', id: '$2', x: 200, y: 110 }], [0.2, { type: 'pick', tool: '$2', reagent, massG }], [0.4, { type: 'release', tool: '$2' }], [0.5, { type: 'move', id: '$2', x: 300, y: 0 }]]
+// $n = id returned by the n-th command. acts: [simulation second, command]. stills: { simulation second: name }.
 const SCENES = {
-  'cuso4-nh3': { setup: [add('beaker100', 200), fill('$0', 'cuso4', 20)], acts: [[800, fill('$0', 'nh3-2m', 3)], [3500, fill('$0', 'nh3-2m', 30)]], shot: 1, stills: { 0: 'cuso4-nh3-precipitate' } },
-  'agcl': { setup: [add('beaker100', 200), fill('$0', 'agno3', 30)], acts: [[800, fill('$0', 'nacl', 6)], [5000, null]], shot: 0 },
-  'carbonate': { setup: [add('beaker100', 200), fill('$0', 'hcl', 40), add('tongs', 300)], acts: [[800, { type: 'move', id: '$2', x: 200, y: 110 }], [100, { type: 'pick', tool: '$2', reagent: 'caco3', massG: 1 }], [200, { type: 'release', tool: '$2' }], [100, { type: 'move', id: '$2', x: 300, y: 0 }], [6000, null]], shot: 4 },
-  'fe-cuso4': { setup: [add('beaker100', 200), fill('$0', 'cuso4', 40), add('tongs', 300)], acts: [[800, { type: 'move', id: '$2', x: 200, y: 110 }], [100, { type: 'pick', tool: '$2', reagent: 'fe', massG: 2 }], [200, { type: 'release', tool: '$2' }], [100, { type: 'move', id: '$2', x: 300, y: 0 }], [500, { fast: true }], [12000, null]], shot: 5 },
+  'cuso4-nh3': { setup: [add('beaker100', 200), fill('$0', 'cuso4', 20)], acts: [[1, fill('$0', 'nh3-2m', 3)], [9, fill('$0', 'nh3-2m', 30)], [10, { type: 'stir', id: '$0' }]], stills: { 8: 'cuso4-nh3-precipitate', 24: 'cuso4-nh3' } },
+  'agcl': { setup: [add('beaker100', 200), fill('$0', 'agno3', 30)], acts: [[1, fill('$0', 'nacl', 6)]], stills: { 7: 'agcl' } },
+  'carbonate': { setup: [add('beaker100', 200), fill('$0', 'hcl', 40), add('tongs', 300)], acts: drop('caco3', 1), stills: { 7: 'carbonate' } },
+  'fe-cuso4': { setup: [add('beaker100', 200), fill('$0', 'cuso4', 40), add('tongs', 300)], acts: drop('fe', 2), stills: { 45: 'fe-cuso4' } },
   // The older build has no burette: the same titration is poured from a bottle there.
-  'titration': label === 'before'
-    ? { setup: [add('flask', 200), fill('$0', 'naoh', 10), fill('$0', 'phenolphthalein', 0.15)], acts: [[800, fill('$0', 'hcl', 9)], [2500, fill('$0', 'hcl', 1.2)], [3000, null]], shot: 0 }
-    : { setup: [add('flask', 200), fill('$0', 'naoh', 10), fill('$0', 'phenolphthalein', 0.15), add('burette', 200, { y: 105, reagent: 'hcl' })], acts: [[800, { type: 'dispense', tool: '$3', mL: 9 }], [2500, { type: 'dispense', tool: '$3', drops: 24 }], [4500, null]], shot: 1 }
+  'titration': label.startsWith('before')
+    ? { setup: [add('flask', 200), fill('$0', 'naoh', 10), fill('$0', 'phenolphthalein', 0.15)], acts: [[1, fill('$0', 'hcl', 9)], [5, fill('$0', 'hcl', 1.2)]], stills: { 12: 'titration' } }
+    : { setup: [add('flask', 200), fill('$0', 'naoh', 10), fill('$0', 'phenolphthalein', 0.15), add('burette', 200, { y: 105, reagent: 'hcl' })], acts: [[1, { type: 'dispense', tool: '$3', mL: 9 }], [5, { type: 'dispense', tool: '$3', drops: 24 }]], stills: { 5.6: 'titration-drops', 20: 'titration' } }
 }
 
 const browser = await chromium.launch({ channel: process.env.CHEMLAB_CHANNEL || undefined, args: ['--use-angle=d3d11'] })
 let failed = 0
 for (const [name, scene] of Object.entries(SCENES)) {
-  const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, recordVideo: { dir: out, size: { width: 1366, height: 768 } } })
-  await context.addInitScript(() => { try { localStorage.setItem('chemlab-dlab-onboarded', '1') } catch {} }) // no tour over the bench
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: motion === 'reduce' ? 'reduce' : 'no-preference' })
+  await context.addInitScript(t => { try { localStorage.setItem('chemlab-dlab-onboarded', '1'); localStorage.setItem('chemlab-v5-user-preferences', JSON.stringify({ theme: t })) } catch {} }, theme)
   const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
   try {
     await page.goto(new URL('#lab', url).href)
     await page.waitForFunction(() => window.ChemLabDynamicLab?.ready, null, { timeout: 45000 })
@@ -42,7 +46,12 @@ for (const [name, scene] of Object.entries(SCENES)) {
       if (r.outcome !== 'APPLIED') throw new Error(`${filled.type}: ${r.outcome}`)
       return r.id
     }
-    // Only this scene on the bench.
+    // Run the model up to a simulation time and freeze it there, so both builds are compared at the same state.
+    const runTo = async t => {
+      await page.evaluate(() => { window.ChemLabDynamicLab.state.speed = 4 })
+      await page.waitForFunction(at => { const s = window.ChemLabDynamicLab.state; if (s.t < at - 0.07) return false; s.speed = s.t < at ? 0.25 : 0; return s.t >= at }, t, { timeout: 90000 })
+    }
+    await page.evaluate(() => { window.ChemLabDynamicLab.state.speed = 0 })
     for (const id of await page.evaluate(() => window.ChemLabDynamicLab.state.objects.map(o => o.id))) await run({ type: 'remove', id })
     for (const cmd of scene.setup) ids.push(await run(cmd))
     await page.getByRole('button', { name: 'Xem 3D', exact: true }).click()
@@ -50,28 +59,27 @@ for (const [name, scene] of Object.entries(SCENES)) {
     await page.waitForTimeout(1500)
     for (const b of await page.locator('[data-close]:visible').all()) await b.click().catch(() => {}) // drawers shut: the whole bench in view
     await page.locator('[data-tb="fit"]').click({ timeout: 3000 }).catch(() => {})
-    await page.waitForTimeout(600)
-    for (const [i, [wait, cmd]] of scene.acts.entries()) {
-      await page.waitForTimeout(wait)
-      if (cmd?.fast) await page.locator('[data-speed="4"]').first().click()
-      else if (cmd) await run(cmd)
-      if (scene.stills?.[i]) {
-        await page.waitForTimeout(1600)
-        await page.locator('.dlab-3d canvas').first().screenshot({ path: path.join(out, `${scene.stills[i]}.png`) })
-      }
-      if (i === scene.shot) {
-        await page.waitForTimeout(cmd ? 450 : 0)
-        await page.locator('.dlab-3d canvas').first().screenshot({ path: path.join(out, `${name}.png`) })
-      }
+    await page.waitForTimeout(700)
+    const events = [...scene.acts.map(([t, cmd]) => ({ t, cmd })), ...Object.entries(scene.stills).map(([t, shot]) => ({ t: Number(t), shot }))].sort((a, b) => a.t - b.t)
+    for (const e of events) {
+      await runTo(e.t)
+      if (e.cmd) { await run(e.cmd); continue }
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: path.join(out, `${e.shot}.png`) })
+      await page.evaluate(id => window.ChemLabDynamicLab.select(id), ids[0])
+      await page.locator('[data-tb="focus3d"]').click()
+      for (const b of await page.locator('[data-close]:visible').all()) await b.click().catch(() => {})
+      await page.waitForTimeout(900)
+      await page.screenshot({ path: path.join(out, `${e.shot}-close.png`) })
+      await page.evaluate(() => window.ChemLabDynamicLab.select(null))
+      await page.locator('[data-tb="fit"]').click()
+      await page.waitForTimeout(700)
     }
-    await page.waitForTimeout(1500)
+    if (errors.length) throw new Error(errors[0])
     console.log('OK  ', name)
   }
   catch (err) { failed += 1; console.log('FAIL', name, err.message.split('\n')[0]) }
-  const video = page.video()
   await context.close()
-  await video.saveAs(path.join(out, `${name}.webm`))
-  await video.delete()
 }
 await browser.close()
 process.exit(failed ? 1 : 0)

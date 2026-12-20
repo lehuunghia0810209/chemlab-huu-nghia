@@ -129,6 +129,7 @@
   --status-info: var(--accent-2);
 
   --focus-ring: 0 0 0 2px var(--bg-app), 0 0 0 4px var(--blue-400);
+  --focus-outline: var(--blue-400); /* colour for `outline:`; --focus-ring is a box-shadow */
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
   --shadow-md: 0 6px 20px -6px rgba(0, 0, 0, .5), 0 0 0 1px var(--border-subtle);
@@ -178,6 +179,7 @@ html[data-theme='light'] {
   --status-danger-soft: rgba(220, 38, 38, .09);
 
   --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px var(--blue-600);
+  --focus-outline: var(--blue-600);
 
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
   --shadow-md: 0 4px 16px -6px rgba(15, 23, 42, .12), 0 0 0 1px var(--border-subtle);
