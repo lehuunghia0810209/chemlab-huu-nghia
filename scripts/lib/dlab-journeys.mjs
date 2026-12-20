@@ -14,6 +14,12 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
   const surface = (page, id) => st(page, (L, id) => L.surface(id), id)
   const select = (page, id) => st(page, (L, id) => { L.select(id); return true }, id)
   const btn = (page, name) => page.getByRole('button', { name, exact: true })
+  // The observations panel no longer opens by itself: open it the way a student would.
+  async function showObs(page) {
+    if (await page.locator('.dlab-obs').isVisible()) return
+    await page.locator('.dlab-fab--side').click()
+    await page.waitForTimeout(1300) // the view re-frames only once the pointer has been at rest (see W01)
+  }
   // Advanced controls live in the side panel's "Chi tiết vật" tab; open it the way a user would.
   async function showDetails(page) {
     if (await page.locator('.dlab-detail-pane').isVisible()) return
@@ -291,12 +297,14 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
 
   await test('S17 thay đổi tốc độ mô phỏng', async page => {
     await bench(page, {})
+    await page.locator('.dlab-speed > summary').first().click()
     await btn(page, '4×').click()
     const t0 = await st(page, L => L.state.t)
     const w0 = Date.now()
     await page.waitForTimeout(1500)
     const rate = (await st(page, L => L.state.t) - t0) / ((Date.now() - w0) / 1000)
     assert.ok(rate > 2.8 && rate < 4.4, `4× rate ${rate}`)
+    await page.locator('.dlab-speed > summary').first().click()
     await btn(page, '0,25×').click()
     const t1 = await st(page, L => L.state.t)
     const w1 = Date.now()
@@ -503,6 +511,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
 
   await test('F05 Sandbox mở từ bàn trống: chuỗi Cu(OH)₂ → HCl hòa tan → đinh sắt (kẹp qua giao diện) đẩy Cu', async page => {
     await emptyBench(page)
+    await page.locator('.dlab-speed > summary').first().click()
     await page.locator('[data-speed="4"]').first().click()
     const beaker = await fromLibrary(page, 'Kệ dụng cụ', 'Cốc, bình, ống', 'Cốc thủy tinh 250 mL')
     const cu = await fromLibrary(page, 'Tủ hóa chất', 'Dung dịch', 'Đồng(II) sunfat')
@@ -886,10 +895,13 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
       if (await page.locator('.dlab-dialog[open]').count()) await page.getByRole('button', { name: 'Tôi hiểu, tiếp tục' }).click()
     }
     await wait(page, (L, id) => L.state.objects.some(o => o.type === 'solid' && o.reagent === 'na' && o.in === id), ids.A)
+    await showObs(page)
     await page.locator('.dlab-now', { hasText: 'natri' }).waitFor()
     const tongs = await st(page, L => L.state.objects.find(o => o.type === 'tongs'))
     assert.equal(tongs.y, 0, 'tongs put back on the bench, not floating')
+    await page.locator('.dlab-speed > summary').first().click()
     await btn(page, '4×').click()
+    await showObs(page)
     await page.locator('.dlab-conclusion', { hasText: '2Na + 2H₂O' }).waitFor({ timeout: 60000 })
     const text = await page.locator('.dlab-conclusion').innerText()
     const pH = await st(page, (L, id) => L.state.objects.find(o => o.id === id).pH, ids.A)
@@ -986,7 +998,10 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
     ids.N = await nailId(page)
     await wait(page, (L, id) => L.state.objects.find(o => o.id === id).in, ids.N)
     // With CuSO₄ the first reaction opens the "Quan sát" panel and the bench re-frames: wait for that.
-    if (fill.length) await page.locator('.dlab-now').first().waitFor()
+    if (fill.length) {
+      await showObs(page)
+      await page.locator('.dlab-now').first().waitFor()
+    }
     return ids
   }
   // The bench re-frames when a drawer opens (first reaction opens "Quan sát") or the action bar changes
@@ -1107,6 +1122,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
     await btn(page, 'Thả').click()
     await strip.locator('.dlab-gstep', { hasText: 'Bước 2/5' }).waitFor({ timeout: 10000 })
     // 4× really runs the model 4× faster than real time.
+    await page.locator('.dlab-speed > summary').first().click()
     await btn(page, '4×').click()
     const [s0, r0] = await st(page, L => [L.state.t, performance.now()])
     await page.waitForTimeout(1500)
@@ -1116,6 +1132,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
     assert.match(await page.locator('.dlab-time').innerText(), /Mô phỏng \d+:\d\d/)
     // A small nail, then jump to the phenomenon with the model.
     await st(page, L => { const n = L.state.objects.find(o => o.reagent === 'fe'); n.massG = 0.1; n.mass0 = 0.1; n.coat = {} })
+    await page.locator('.dlab-speed > summary').first().click()
     await btn(page, '1×').click()
     await page.locator('[data-gs="ffwd"]').click()
     await strip.locator('.dlab-gstep', { hasText: 'Bước 3/5' }).waitFor({ timeout: 30000 })
@@ -1157,7 +1174,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
   })
 
   await test('G07 điện thoại 390 px: thanh bước gọn, gắp bằng nút, không cuộn ngang', async page => {
-    await btn(page, 'Có hướng dẫn').click()
+    await page.locator('[data-hd="guided"]').click()
     await page.locator('.ulab-card', { hasText: 'Kim loại' }).first().click()
     await page.locator('.dlab-gstrip .dlab-gstep', { hasText: 'Bước 1/5' }).waitFor()
     const h = (await page.locator('.dlab-gstrip').boundingBox()).height
@@ -1443,6 +1460,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
     await pourBar(page, r.b, r.v, 6)
     await wait(page, (L, id) => (L.state.objects.find(o => o.id === id).contents.precipitates['Cu(OH)2'] || 0) > 1e-5, r.v)
     await sideTab(page, 'Quan sát')
+    await showObs(page)
     await page.locator('.dlab-obs', { hasText: 'Cu(OH)' }).waitFor()
   })
 
@@ -1488,6 +1506,7 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
       return { v: fresh.find(o => o.type === a.vessel)?.id, helper: L.selected() }
     }, { before, vessel: d.vessel })
     assert.ok(ids.v && ids.helper, 'vessel and bottle/tool laid out, the helper selected')
+    await page.locator('.dlab-speed > summary').first().click()
     await page.locator('[data-speed="4"]').first().click()
     const confirm = async () => { const b = page.getByRole('button', { name: 'Tôi hiểu, tiếp tục' }); if (await b.isVisible({ timeout: 700 }).catch(() => false)) await b.click() }
     if (d.pour) await pourBar(page, ids.helper, ids.v, d.pour[1])
@@ -1541,7 +1560,10 @@ export default async function ({ test, bench, st, wait, pixel, screen, dragWorld
     }
     const confirm = async () => { const b = page.getByRole('button', { name: 'Tôi hiểu, tiếp tục' }); if (await b.isVisible({ timeout: 700 }).catch(() => false)) await b.click() }
     const insp = page.locator('.dlab-inspector')
-    if (tools.tongs || tools.spatula || tools.power) await page.locator('[data-speed="4"]').first().click()
+    if (tools.tongs || tools.spatula || tools.power) {
+      await page.locator('.dlab-speed > summary').first().click()
+      await page.locator('[data-speed="4"]').first().click()
+    }
     for (const s of e.steps) {
       const a = s.act
       if (a.pour) { await pourUI(page, bottle[a.pour], vessels[a.to], a.mL); continue }

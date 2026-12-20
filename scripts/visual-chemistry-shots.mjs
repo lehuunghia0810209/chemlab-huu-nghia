@@ -49,6 +49,7 @@ async function setPaused(page, want) {
   }
 }
 async function setSpeed(page, s) {
+  await page.locator('.dlab-speed > summary').first().click()
   await page.locator(`[data-speed="${s}"]`).first().click()
 }
 async function advanceModel(page, dt, timeout = 30000) {

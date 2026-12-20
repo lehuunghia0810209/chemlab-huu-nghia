@@ -1,6 +1,8 @@
 // ChemLab 7.0 Dynamic Laboratory — workspace UI and interaction controller.
 import { describe } from '../engine/domain.js'
 import './dlab.css'
+import './layout.css'
+import { createLayout } from './layout.js'
 import { createSim, SPEEDS, snapshot, restore, carry } from '../engine/sim.js'
 import { EQUIPMENT, CAPABILITIES } from '../data/equipment.js'
 import { REAGENTS, REAGENT_BY_ID, HAZARD_LABELS, IONS, PRECIPITATES, LIQUIDS, INDICATORS, molarMass } from '../data/materials.js'
@@ -40,10 +42,11 @@ export function initDynamicLab(host, opts = {}) {
   // Same breakpoint as dlab.css: below it the drawers are bottom sheets over the bench.
   const wideMQ = window.matchMedia('(min-width: 1100px)')
   const wideLayout = () => wideMQ.matches
+  const layout = createLayout(host, { isWide: wideLayout, reframe: () => reframe(), announce: t => announce(t), sync: () => { syncDrawerButtons(); if (ui.booted) setModeButtons() } })
   if (wideLayout()) {
-    const w = host.getBoundingClientRect().width
-    host.classList.add('dlab--show-lib')
-    if (w >= 1240) host.classList.add('dlab--show-side')
+    const panels = layout.initialPanels()
+    host.classList.toggle('dlab--show-lib', panels.lib)
+    host.classList.toggle('dlab--show-side', panels.side)
   }
   const $ = sel => host.querySelector(sel)
   const canvas = $('.dlab-canvas')
@@ -423,7 +426,7 @@ export function initDynamicLab(host, opts = {}) {
 
   host.addEventListener('click', e => {
     const c = e.target.closest('[data-close]')
-    if (c) toggleDrawer(c.dataset.close, false)
+    if (c) { toggleDrawer(c.dataset.close, false); layout.remember() }
   })
 
   // ── Commands with safety dialogs ───────────────────────────────────
@@ -912,18 +915,26 @@ export function initDynamicLab(host, opts = {}) {
     const m = observe(sim.state)
     const box = $('.dlab-obs')
     let html = ''
-    html += `<section class="dlab-obs-block" aria-label="Hiện tượng đang diễn ra"><h4>Đang diễn ra</h4>${m.happening.length ? `<ul class="dlab-now">${m.happening.map(h => `<li><span class="dlab-pulse" aria-hidden="true"></span><span><strong>${esc(h.where)}:</strong> ${esc(h.text)}</span></li>`).join('')}</ul>` : '<p class="dlab-hint">Chưa có phản ứng nào đang xảy ra.</p>'}</section>`
+    html += `<section class="dlab-obs-block" aria-label="Hiện tượng đang diễn ra"><h4>Đang diễn ra</h4>${m.happening.length ? `<ul class="dlab-now">${m.happening.map(h => `<li><span class="dlab-pulse" aria-hidden="true"></span><span><strong>${esc(h.where)}:</strong> ${esc(h.text)}</span></li>`).join('')}</ul>` : '<p class="dlab-hint">Mô hình chưa ghi nhận phản ứng nào đang xảy ra.</p>'}</section>`
     if (m.conclusions.length) html += m.conclusions.map(c => `<section class="dlab-conclusion" aria-label="Kết luận"><h4>Kết luận</h4><p class="dlab-eq">${esc(c.equation)}</p><p>${esc(c.text)}</p>${c.facts.length ? `<ul>${c.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}</section>`).join('')
     if (m.safety.length) html += `<section class="dlab-obs-block dlab-obs-safety" aria-label="Cảnh báo an toàn"><h4>An toàn</h4><ul>${m.safety.map(e => `<li class="is-${e.kind}">${esc(e.text)}</li>`).join('')}</ul></section>`
     html += `<section class="dlab-obs-block" aria-label="Kết quả quan sát"><h4>Quan sát được</h4>${m.results.length ? `<ol class="dlab-log">${m.results.map(e => `<li class="dlab-log--observe"><time>${fmtTime(e.t)}</time> ${esc(e.text)}</li>`).join('')}</ol>` : '<p class="dlab-hint">Hiện tượng quan sát được sẽ ghi ở đây.</p>'}</section>`
     html += `<details class="dlab-journal"${ui.journalOpen ? ' open' : ''}><summary>Nhật ký thao tác (${m.journal.length})</summary><ol class="dlab-log">${m.journal.slice(0, 40).map(e => `<li class="dlab-log--${e.kind}"><time>${fmtTime(e.t)}</time> ${esc(e.text)}${e.n > 1 ? ` <span class="dlab-count">×${e.n}</span>` : ''}</li>`).join('') || '<li class="dlab-empty">Chưa có thao tác nào.</li>'}</ol></details>`
     patch(box, html)
-    // First reaction of the session: bring the observations into view (wide screens only — on phones
-    // a sheet would cover the bench, so the button gets a dot instead). The library makes room if needed.
-    if (m.happening.length && !ui.autoOpened && wideLayout() && !host.classList.contains('dlab--show-side')) {
-      ui.autoOpened = true
-      if (host.getBoundingClientRect().width < 1240) host.classList.remove('dlab--show-lib')
-      openSide('obs')
+    // The observations panel never opens by itself (it would cover the bench): its button says when
+    // there is something to read, and a safety warning stays spelled out on it.
+    const sideFab = $('[data-hd="side"]')
+    const warning = m.safety[0]?.text
+    // Opening the panel counts as reading it. A toast already on screen (the refusal itself) is not replaced.
+    const open = host.classList.contains('dlab--show-side')
+    if (warning && warning !== ui.lastWarning && !open && $('.dlab-toast').hidden) toast(warning, m.safety[0].kind === 'danger' ? 'danger' : 'warn')
+    ui.lastWarning = warning
+    if (open) ui.seenWarning = warning
+    const unread = Boolean(warning) && !open && warning !== ui.seenWarning
+    if (sideFab.hasAttribute('data-warn') !== unread) { // write only on change: this runs every few frames
+      sideFab.toggleAttribute('data-warn', unread)
+      host.classList.toggle('dlab--warn', unread)
+      sideFab.querySelector('span').textContent = unread ? 'Cảnh báo an toàn' : 'Quan sát'
     }
     const log = sim.state.log
     const newest = log[log.length - 1]
@@ -949,7 +960,7 @@ export function initDynamicLab(host, opts = {}) {
       const hasStuff = sim.state.objects.length > 0
       bar.dataset.kind = 'hint'
       bar.dataset.owner = ''
-      patch(bar, `<p class="dlab-bar-hint">${icon('help')}<span>${hasStuff ? 'Chọn một vật trên bàn để thấy các thao tác chính. Kéo vật để di chuyển.' : 'Lấy dụng cụ và hóa chất từ Tủ hóa chất, hoặc chọn một thí nghiệm trong Thư viện thí nghiệm.'}</span></p>`)
+      patch(bar, `<p class="dlab-bar-hint">${icon('help')}<span>${hasStuff ? (sim.state.objects.some(x => x.contents && volumeOf(x) > 0.05 || x.type === 'solid') ? 'Chọn một vật trên bàn để thấy các thao tác chính. Kéo vật để di chuyển.' : 'Bắt đầu: mở Tủ hóa chất, bấm một chất để lấy ra, rồi chọn nó để rót vào cốc. Đọc hiện tượng ở nút Quan sát.') : 'Lấy dụng cụ và hóa chất từ Tủ hóa chất, hoặc chọn một thí nghiệm trong Thư viện thí nghiệm.'}</span></p>`)
     }
     else {
       bar.dataset.kind = o.type
@@ -1248,6 +1259,8 @@ export function initDynamicLab(host, opts = {}) {
       play.setAttribute('aria-pressed', String(st.paused))
     }
     host.querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === st.speed)))
+    const speedText = `${String(st.speed).replace('.', ',')}×`
+    if ($('.dlab-speed-now').textContent !== speedText) $('.dlab-speed-now').textContent = speedText
     $('[data-tb="undo"]').disabled = !sim.history.length
   }
   function togglePause() { sim.state.paused = !sim.state.paused; announce(sim.state.paused ? 'Đã tạm dừng mô phỏng' : 'Tiếp tục mô phỏng'); draw() }
@@ -1321,7 +1334,7 @@ export function initDynamicLab(host, opts = {}) {
     if (menu) menu.open = false
     if (what === 'sandbox') toFree()
     if (what === 'library') { toFree({ quiet: true }); openSide('discover') }
-    if (what === 'guided') { if (opts.onGuided) opts.onGuided(); else openGuidedPicker() }
+    if (what === 'guided') { if (opts.onGuided) { layout.setFocus(false); opts.onGuided() } else openGuidedPicker() }
     if (what === 'save') saveDialog()
     if (what === 'open') openDialog()
     if (what === 'view3d') toggle3d()
@@ -1330,13 +1343,31 @@ export function initDynamicLab(host, opts = {}) {
     if (what === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else host.requestFullscreen?.() }
     if (what === 'ai') askChemAI()
     if (what === 'quality') { ui.qualityChosen = true; ui.autoLow = false; ui.quality = ui.quality === 'high' ? 'low' : 'high'; b.textContent = ui.quality === 'high' ? 'Đồ họa: Cao' : 'Đồ họa: Tiết kiệm'; three?.setQuality(ui.quality) }
-    if (what === 'lib' || what === 'side') toggleDrawer(what)
+    if (what === 'lib' || what === 'side') { toggleDrawer(what); layout.remember() }
+    if (what === 'focus') layout.toggleFocus()
   })
-  document.addEventListener('click', e => { const m = $('.dlab-menu'); if (m?.open && !m.contains(e.target)) m.open = false })
+  document.addEventListener('click', e => { for (const m of host.querySelectorAll('.dlab-menu, .dlab-speed')) if (m.open && (!m.contains(e.target) || e.target.closest('[data-speed]'))) m.open = false })
+  // T and Esc for the focus layout. Listened on window in the capture phase: the 3D canvas stops key
+  // events, and hiding a focused button leaves focus on <body>, outside the lab.
+  window.addEventListener('keydown', e => {
+    const t = e.key.toLowerCase() === 't'
+    if (!(t || (e.key === 'Escape' && layout.isFocus())) || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
+    if (!host.getClientRects().length || !(e.target === document.body || host.contains(e.target))) return
+    if (e.target.isContentEditable || e.target.matches('input, select, textarea') || $('.dlab-dialog').open) return
+    if (!t) {
+      if ($('.dlab-menu').open || $('.dlab-speed').open || !$('.dlab-coach').hidden) return // Esc closes those first
+      const o = byId(sim.state, ui.selected)
+      if (o && (o.held || o.angle)) return // Esc levels a tilted vessel
+    }
+    e.preventDefault(); layout.toggleFocus()
+  }, true)
+  $('.dlab-speed').addEventListener('toggle', e => $('.dlab-dock').classList.toggle('is-choosing', e.target.open))
   host.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return
     const m = $('.dlab-menu')
     if (m?.open) { m.open = false; m.querySelector('summary').focus(); return }
+    const sp = $('.dlab-speed')
+    if (sp.open) { sp.open = false; sp.querySelector('summary').focus(); return }
     if (!wideLayout() && (host.classList.contains('dlab--show-lib') || host.classList.contains('dlab--show-side'))) { toggleDrawer('lib', false); toggleDrawer('side', false) }
   })
   syncDrawerButtons()
@@ -1866,7 +1897,7 @@ export function initDynamicLab(host, opts = {}) {
       maybeStart() {
         let seen = false
         try { seen = localStorage.getItem(COACH_KEY) === '1' } catch {}
-        if (!seen) this.start()
+        if (!seen && wideLayout()) this.start()
       },
       state: () => ({ step: i, open: i >= 0 })
     }
@@ -1966,14 +1997,15 @@ function template() {
   return `
   <div class="dlab-shell">
     <header class="dlab-header">
-      <div class="dlab-brand"><span class="dlab-kicker">ChemLab</span><h1>Phòng thí nghiệm</h1></div>
+      <div class="dlab-brand"><h1>Phòng thí nghiệm</h1></div>
       <div class="dlab-seg dlab-mode" role="group" aria-label="Cách sử dụng phòng thí nghiệm">
         <button type="button" class="dlab-btn" data-hd="sandbox" aria-pressed="true">Tự do</button>
-        <button type="button" class="dlab-btn" data-hd="library" aria-pressed="false">Thư viện thí nghiệm</button>
-        <button type="button" class="dlab-btn" data-hd="guided" aria-pressed="false">Có hướng dẫn</button>
+        <button type="button" class="dlab-btn" data-hd="library" aria-pressed="false"><span>Thư viện<span class="dlab-long"> thí nghiệm</span></span></button>
+        <button type="button" class="dlab-btn" data-hd="guided" aria-pressed="false"><span class="dlab-long">Có hướng dẫn</span><span class="dlab-short">Hướng dẫn</span></button>
       </div>
       <div class="dlab-head-actions">
         <button type="button" class="dlab-btn" data-hd="view3d" aria-pressed="false">Xem 3D</button>
+        <button type="button" class="dlab-btn" data-hd="focus" title="Ẩn các bảng và mở rộng bàn thí nghiệm (phím T, Esc để thoát)"><span>Tập trung</span></button>
         <button type="button" class="dlab-btn dlab-btn--icon" data-hd="help" aria-label="Hướng dẫn sử dụng" title="Hướng dẫn sử dụng">${icon('help')}</button>
         <details class="dlab-menu">
           <summary class="dlab-btn dlab-btn--icon" aria-label="Thêm tùy chọn" title="Thêm tùy chọn">${icon('more')}</summary>
@@ -1985,7 +2017,7 @@ function template() {
             <button type="button" class="dlab-btn dlab-btn--ghost" data-hd="full">Toàn màn hình</button>
           </div>
         </details>
-        <button type="button" class="dlab-btn dlab-btn--accent" data-hd="ai">Hỏi ChemAI</button>
+        <button type="button" class="dlab-btn dlab-btn--accent" data-hd="ai"><span><span class="dlab-long">Hỏi </span>ChemAI</span></button>
       </div>
     </header>
     <section class="dlab-gstrip" hidden aria-label="Bước hướng dẫn hiện tại" aria-live="polite"></section>
@@ -2022,7 +2054,7 @@ function template() {
       </aside>
       <footer class="dlab-dock" aria-label="Điều khiển mô phỏng">
         <button type="button" class="dlab-btn" data-tb="play" aria-pressed="false">${icon('pause')}<span>Tạm dừng</span></button>
-        <div class="dlab-seg dlab-speeds" role="group" aria-label="Tốc độ mô phỏng">${speeds}</div>
+        <details class="dlab-speed"><summary class="dlab-btn" title="Tốc độ mô phỏng"><span class="sr-only">Tốc độ mô phỏng </span><span class="dlab-speed-now">1×</span></summary><div class="dlab-seg dlab-speeds" role="group" aria-label="Tốc độ mô phỏng">${speeds}</div></details>
         <span class="dlab-time" aria-live="off" title="Thời gian trong mô phỏng, không phải thời gian thực. Ở 4×, mỗi giây thực bằng 4 giây mô phỏng.">Mô phỏng 0:00</span>
         <span class="dlab-dock-sep" aria-hidden="true"></span>
         <button type="button" class="dlab-btn" data-tb="undo">${icon('undo')}<span>Hoàn tác</span></button>

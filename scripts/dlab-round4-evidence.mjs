@@ -97,6 +97,7 @@ for (const [name, setup, wait] of [
   ['r4-closeup-metal-coat', L => { const v = L.dispatch({ type: 'add', equipmentType: 'beaker100', x: 300, y: 0 }).id; L.dispatch({ type: 'addReagentTo', id: v, reagent: 'cuso4', mL: 40 }); const k = L.dispatch({ type: 'add', equipmentType: 'tongs', x: 300, y: 160 }).id; L.dispatch({ type: 'pick', tool: k, reagent: 'fe', massG: 2 }, { confirmed: true }); L.dispatch({ type: 'release', tool: k }, { confirmed: true }); L.dispatch({ type: 'remove', id: k }, { record: false }); return v }, 9000]
 ]) {
   const p = await page()
+  await p.locator('.dlab-speed > summary').first().click().catch(() => {})
   await p.click('[data-speed="4"]').catch(() => {})
   const id = await p.L((L, f) => { for (const o of [...L.state.objects]) L.dispatch({ type: 'remove', id: o.id }, { record: false }); const v = new Function('return ' + f)()(L); L.fit(); return v }, setup.toString())
   await to3d(p)

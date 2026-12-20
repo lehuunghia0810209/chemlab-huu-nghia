@@ -76,6 +76,7 @@ let n = await nail()
 step('nail is in the CuSO₄ beaker', n?.in === roles.cu, { massG: n?.massG, in: n?.in })
 
 // 4. Wait at 4× and measure real time until the guided step "copper coat" completes (cap 90 s).
+await p.locator('.dlab-speed > summary').first().click()
 await p.getByRole('button', { name: '4×' }).click()
 const t0 = Date.now()
 const sim0 = await L(L => L.state.t)

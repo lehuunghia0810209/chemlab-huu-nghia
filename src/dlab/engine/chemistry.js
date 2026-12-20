@@ -511,11 +511,16 @@ export function mix(target, parcel) {
       if (v > 0) target[group][k] = (target[group][k] || 0) + v
     }
   }
+  const carbonate = target.ions.CO3 || 0
   const formed = equilibrate(target)
   const after = freeProtons(target)
-  const xi = Math.max(0, before.h + added.h - after.h, before.oh + added.oh - after.oh)
+  // H⁺ taken up by (hydrogen)carbonate is not neutralisation: counting it at −55,8 kJ/mol warmed a
+  // NaHCO₃ + HCl mixture that really cools. Its enthalpy is not modelled, so only OH⁻ counts there.
+  // Each carbonate can take two protons; only what goes beyond that was neutralisation.
+  const hTaken = before.h + added.h - after.h - 2 * carbonate
+  const xi = Math.max(0, hTaken, before.oh + added.oh - after.oh)
   // neutralised: H⁺ and OH⁻ both consumed (OH⁻ taken by a precipitate or a metal ion alone is not neutralisation).
-  return { heatJ: -NEUTRALIZATION_DH * xi, waterFormed: xi, neutralised: Math.min(Math.max(0, before.h + added.h - after.h), Math.max(0, before.oh + added.oh - after.oh)), formed } // shortcut: heat still uses xi (over-heats a hydroxide precipitation by ≤ 1–2 °C), upgrade with a per-species proton balance
+  return { heatJ: -NEUTRALIZATION_DH * xi, waterFormed: xi, neutralised: Math.min(Math.max(0, hTaken), Math.max(0, before.oh + added.oh - after.oh)), formed } // shortcut: heat still uses xi (over-heats a hydroxide precipitation by ≤ 1–2 °C), upgrade with a per-species proton balance
 }
 
 // Removes `mL` from the container, top layer first for immiscible liquids (what actually pours out).

@@ -7,6 +7,12 @@ import { byId, containerAt, containerBelow, isContainer, volumeOf, label } from 
 
 const verdict = (level, reasons) => ({ level, reasons })
 
+function chlorineCheck(state, electrodesId, warn) {
+  const el = byId(state, electrodesId)
+  const c = el && state.objects.find(o => isContainer(o) && Math.abs(o.x - el.x) < EQUIPMENT[o.type].w / 2)
+  if (c && (c.contents.ions['Cl-'] || 0) > 0) warn.push('Điện phân dung dịch chứa Cl⁻ sinh khí Cl₂ độc: chỉ làm trong tủ hút, thời gian ngắn, dòng nhỏ.')
+}
+
 export function assess(state, cmd) {
   const warn = []
   const block = []
@@ -72,14 +78,13 @@ export function assess(state, cmd) {
       const on = cmd.on ?? p.on
       const volts = cmd.volts ?? p.volts
       if (on && volts > 12) block.push('Nguồn chỉ được đặt tối đa 12 V.')
-      if (on) {
-        const wire = state.wires.find(w => w.from === p.id)
-        const el = wire && byId(state, wire.to)
-        const c = el && state.objects.find(o => isContainer(o) && Math.abs(o.x - el.x) < EQUIPMENT[o.type].w / 2)
-        if (c && (c.contents.ions['Cl-'] || 0) > 0) warn.push('Điện phân dung dịch chứa Cl⁻ sinh khí Cl₂ độc: chỉ làm trong tủ hút, thời gian ngắn, dòng nhỏ.')
-      }
+      if (on) chlorineCheck(state, state.wires.find(w => w.from === p.id)?.to, warn)
       break
     }
+    // Wiring a supply that is already on starts the electrolysis just as switching it on does.
+    case 'wire':
+      if (byId(state, cmd.from)?.on) chlorineCheck(state, cmd.to, warn)
+      break
     case 'pourExact':
     case 'addReagentTo': {
       const target = byId(state, cmd.type === 'pourExact' ? cmd.to : cmd.id)

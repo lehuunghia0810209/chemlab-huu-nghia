@@ -118,5 +118,7 @@ export const UNSUPPORTED_HINTS = [
   { all: ['Fe3+', 'mg'], reason: 'Mg + Fe³⁺ (khử Fe³⁺) chưa được mô hình hóa.' },
   { all: ['SO4', 'caco3'], maxPH: 3, reason: 'CaCO₃ + H₂SO₄: lớp CaSO₄ ít tan bao phủ đá vôi làm phản ứng chậm dần rồi dừng — chưa được mô hình hóa.' },
   ...['mg', 'zn', 'fe', 'cu'].map(m => ({ all: ['MnO4-', m], reason: 'Kim loại khử MnO₄⁻ (sản phẩm của Mn phụ thuộc pH) — chưa được mô hình hóa.' })),
+  // I₂ oxidises these metals; without this the lab claimed "no reaction".
+  ...['mg', 'zn', 'fe', 'cu'].map(m => ({ all: ['I2', m], reason: 'Kim loại khử I₂ thành I⁻ — chưa được mô hình hóa.' })),
   { all: ['zn'], minPH: 12.5, reason: 'Zn tan trong kiềm mạnh (Zn + 2OH⁻ + 2H₂O → [Zn(OH)₄]²⁻ + H₂↑) chưa được mô hình hóa.' }
 ]

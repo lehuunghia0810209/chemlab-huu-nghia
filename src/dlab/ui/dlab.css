@@ -328,6 +328,16 @@
 }
 .dlab-dock .dlab-btn { min-height: 36px; padding: 0 .6rem }
 .dlab-speeds .dlab-btn { padding: 0 .45rem; font-variant-numeric: tabular-nums }
+/* One button for the speed; the choices open above the dock. */
+.dlab-speed { position: relative }
+.dlab-dock.is-choosing { z-index: 26 } /* above drawers and toasts while choosing */
+.dlab-speed > summary { list-style: none; cursor: pointer; font-variant-numeric: tabular-nums; min-width: 3.6rem; justify-content: center }
+.dlab-speed > summary::-webkit-details-marker { display: none }
+.dlab-speed > .dlab-speeds { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); padding: 4px; white-space: nowrap; background: var(--dlab-float); box-shadow: var(--dlab-shadow) }
+/* A safety warning stays spelled out on the button while the panel is closed. */
+.dlab-fab--side[data-warn] { border-color: var(--dlab-warn); border-width: 2px; font-weight: 700 }
+.dlab-short { display: none }
+@media (min-width: 1100px) { .dlab.dlab.dlab--warn:not(.dlab--show-side) .dlab-actionbar { --bar-r: calc(var(--dlab-gap) + 200px) } }
 .dlab-time { font-variant-numeric: tabular-nums; color: var(--dlab-muted); min-width: 6.8rem; white-space: nowrap; text-align: center; font-size: var(--text-sm, .875rem) }
 .dlab-dock-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--dlab-line) }
 
@@ -419,20 +429,20 @@
 @media (max-width: 640px) {
   .dlab { --dlab-gap: 8px }
   .dlab-shell { height: calc(100dvh - 180px); min-height: 440px }
-  .dlab-brand { display: none }
+  .dlab-brand, .dlab-long { display: none }
+  .dlab-short { display: inline }
   .dlab-header { row-gap: 6px }
   .dlab-mode .dlab-btn { padding: 0 .55rem }
-  .dlab-head-actions { gap: 4px }
-  .dlab-head-actions [data-hd='ai'] { padding: 0 .55rem }
+  .dlab-head-actions { gap: 4px; flex-wrap: wrap }
+  .dlab-head-actions .dlab-btn:not(.dlab-btn--icon) { padding: 0 .45rem; font-size: var(--text-sm, .875rem) }
   .dlab-btn { min-height: 40px }
   .dlab-btn--icon { width: 40px }
   .dlab-dock { gap: 4px; padding: 4px }
-  .dlab-dock .dlab-btn span, .dlab-fab span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+  .dlab-dock .dlab-btn:not(summary) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
   .dlab-dock .dlab-btn { width: 40px; padding: 0 }
   .dlab-speeds .dlab-btn { width: auto; padding: 0 .35rem }
-  .dlab-speeds [data-speed='0.25'], .dlab-speeds [data-speed='0.5'] { display: none }
+  .dlab-speed > summary { min-width: 40px; min-height: 40px }
   .dlab-time, .dlab-dock-sep { display: none }
-  .dlab-fab { width: 44px; padding: 0 }
   /* Phones: two compact lines (name, then actions scrolling sideways) so the bench stays visible */
   .dlab .dlab-actionbar { top: 56px; width: auto; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; padding: 6px 8px }
   .dlab-bar-acts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px }

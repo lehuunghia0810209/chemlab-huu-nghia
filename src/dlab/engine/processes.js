@@ -602,6 +602,13 @@ function stepKinetics(state, s, c, h, rad, level) {
     noteOnce(state, `unsup-${s.reagent}-${solventHint.liquid}-${c.id}`, `Chưa hỗ trợ mô phỏng phản ứng này: ${solventHint.reason}`, 'warn')
     return
   }
+  // HNO₃ attacks the metal by another route (NOx), so nothing else about this piece is modelled
+  // either: skipping only the acid rule would still plate copper out of a CuSO₄ + HNO₃ mixture.
+  if (KINETIC.some(r => r.solid === s.reagent && r.nitrateUnsupported) && (c.contents.ions['NO3-'] || 0) / V > 0.01 && hConc > 1e-3) {
+    c.unsupported = 'Kim loại với HNO₃ không giải phóng H₂ mà tạo NOx — phản ứng này chưa được mô hình hóa.'
+    noteOnce(state, `unsupported-hno3-${c.id}`, c.unsupported, 'warn')
+    return
+  }
   let anyRule = false
   for (const rule of KINETIC) {
     if (rule.solid !== s.reagent) continue
@@ -616,11 +623,6 @@ function stepKinetics(state, s, c, h, rad, level) {
     const molecularHA = rule.driver === 'h' ? (c.contents.ions.OAc || 0) / V * hConc / (WEAK.acetate.Ka + hConc) : 0
     if (rule.driver === 'h' && driver < 1e-3 && !(molecularHA > 1e-2)) continue
     if (!(driver > 0)) continue
-    if (rule.nitrateUnsupported && (c.contents.ions['NO3-'] || 0) / V > 0.01 && hConc > 1e-3) {
-      c.unsupported = 'Kim loại với HNO₃ không giải phóng H₂ mà tạo NOx — phản ứng này chưa được mô hình hóa.'
-      noteOnce(state, `unsupported-hno3-${c.id}`, c.unsupported, 'warn')
-      continue
-    }
     anyRule = true
     let xi = rule.k * area * driver * stirBoost * tempBoost * h
     xi = Math.min(xi, s.massG / REAGENT_BY_ID[s.reagent].molarMass)
@@ -748,6 +750,8 @@ export function stepElectro(state, h) {
     c.contents.ions['Cl-'] = cl - ne
     el.cuDeposit = (el.cuDeposit || 0) + ne / 2
     releaseGas(state, c, 'Cl2', ne / 2)
+  // The command check covers wiring and switching on; dipping or pouring into a live cell reaches here only.
+  noteOnce(state, `cl2-toxic-${c.id}`, 'Đang sinh khí Cl₂ độc: chỉ làm trong tủ hút, thời gian ngắn, dòng nhỏ.', 'warn')
     el.charge = (el.charge || 0) + ne * FARADAY
     const hw = Math.max(1, halfWidthAt(EQUIPMENT[c.type], 0))
     emitBubbles(state, c, 'Cl2', ne / 2, (el.x + 10 - c.x) / hw, Math.max(0, (el.y - c.y) / Math.max(1, surfaceY(c) - c.y)))

@@ -1,0 +1,28 @@
+/* ChemLab Dynamic Lab — focus ("Tập trung") viewport layout. */
+html.dlab-focus-lock,
+html.dlab-focus-lock body {
+  overflow: hidden;
+}
+
+/* Lift .app-column's isolation stacking context and any transient view-entry transform
+   so .dlab--focus paints above .app-sidebar/.app-bottom-nav (z: 40) and below the app overlays (60+), toasts and ChemAI. */
+html.dlab-focus-lock .app-column { isolation: auto; }
+html.dlab-focus-lock .app-view.active { animation: none; }
+html.dlab-focus-lock .dlab-ghost { z-index: 51; }
+
+.dlab.dlab--focus {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--dlab-panel);
+}
+
+.dlab.dlab--focus .dlab-shell {
+  box-sizing: border-box;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  border: 0;
+  border-radius: 0;
+}

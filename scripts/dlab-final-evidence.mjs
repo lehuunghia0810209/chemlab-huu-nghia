@@ -61,6 +61,7 @@ for (const [name, setup] of [
   ['gas', L => { const v = L.dispatch({ type: 'add', equipmentType: 'beaker100', x: 300, y: 0 }).id; L.dispatch({ type: 'addReagentTo', id: v, reagent: 'na2co3', mL: 30 }); L.dispatch({ type: 'addReagentTo', id: v, reagent: 'hcl', mL: 30 }); return v }]
 ]) {
   const p = await page()
+  await p.locator('.dlab-speed > summary').first().click().catch(() => {})
   await p.click('[data-speed="4"]').catch(() => {})
   const id = await p.L((L, f) => { for (const o of [...L.state.objects]) L.dispatch({ type: 'remove', id: o.id }, { record: false }); const v = new Function('return ' + f)()(L); L.fit(); return v }, setup.toString())
   await p.waitForTimeout(name === 'metals' ? 9000 : 2500)
