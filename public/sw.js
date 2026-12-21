@@ -1,6 +1,6 @@
 
 const VERSION =
-  'chemlab-7.1.1-access-1'
+  'chemlab-7.1.2-access-1'
 
 
 const STATIC_CACHE =
