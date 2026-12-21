@@ -77,8 +77,8 @@ export function observe(state) {
 
   const log = state.log || []
   const dedupe = list => { const seen = new Set(); return list.filter(e => !seen.has(e.text) && seen.add(e.text)) }
-  // "No reaction" is a result a student needs to see too, not just a journal line.
-  const results = dedupe(log.filter(e => e.kind === 'observe' || (e.kind === 'info' && e.text.startsWith('Không có phản ứng'))).slice().reverse()).slice(0, 6)
+  // "No reaction" and a model limit are results a student needs to see too, not just a journal line (and not a safety warning).
+  const results = dedupe(log.filter(e => e.kind === 'observe' || (e.kind === 'info' && /^(Không có phản ứng|Giới hạn mô hình)/.test(e.text))).slice().reverse()).slice(0, 6)
   const safety = dedupe(log.filter(e => e.kind === 'warn' || e.kind === 'danger').slice().reverse()).slice(0, 2)
   const journal = mergeRepeats(log)
   return { happening, conclusions, results, safety, journal }

@@ -623,15 +623,15 @@ function stepKinetics(state, s, c, h, rad, level) {
     const molecularHA = rule.driver === 'h' ? (c.contents.ions.OAc || 0) / V * hConc / (WEAK.acetate.Ka + hConc) : 0
     // H₂SO₄ is a strong acid only for its first proton: HSO₄⁻ (Ka2 0.01) keeps feeding H⁺ as the metal eats it, so the
     // piece must go on reacting below pH 3 while that reservoir lasts (stopping there left ~5 % of the H₂ unmade). With a
-    // hydrolysing cation present (Cu²⁺, Zn²⁺, Fe³⁺ …) stop at pH 3.5: its own acidity (pH ≈ 4) also holds some HSO₄⁻
-    // and must not attack Mg.
+    // hydrolysing cation present (Cu²⁺, Zn²⁺, Fe³⁺ …) stop at pH 3.5: its own acidity (pH ≈ 4) also holds some HSO₄⁻;
+    // pH 3.5 is a modelling guard (Mg + Cu²⁺ is a separate, unmodelled displacement), not a real chemical limit.
     const hydrolysing = Object.entries(c.contents.ions).some(([k, n]) => IONS[k]?.hydrolysisKa && n / V > 1e-4)
     const hso4 = rule.driver === 'h' ? (c.contents.ions.SO4 || 0) / V * hConc / (WEAK.sulfate.Ka2 + hConc) : 0
     if (rule.driver === 'h' && driver < 1e-3 && !(molecularHA > 1e-2) && !(hso4 > 1e-3 && driver > (hydrolysing ? 3e-4 : 1e-5))) continue
     if (!(driver > 0)) continue
     anyRule = true
     // The rate sees only the small [H⁺] of a weak acid: say so, so the slow fizz is not read as a measurement.
-    if (molecularHA > 1e-2) noteOnce(state, `weakacid-rate-${s.reagent}-${c.id}`, 'Giới hạn mô hình: với axit yếu (CH₃COOH) tốc độ chỉ tính theo [H⁺] nên sủi bọt chậm hơn thực tế; lượng khí cuối cùng vẫn đúng hợp thức.', 'warn')
+    if (molecularHA > 1e-2) noteOnce(state, `weakacid-rate-${s.reagent}-${c.id}`, 'Giới hạn mô hình: với axit yếu (CH₃COOH) tốc độ chỉ tính theo [H⁺] nên sủi bọt chậm hơn thực tế; lượng khí cuối cùng vẫn đúng hợp thức.', 'info')
     let xi = rule.k * area * driver * stirBoost * tempBoost * h
     xi = Math.min(xi, s.massG / REAGENT_BY_ID[s.reagent].molarMass)
     // Acid attack cannot use more H⁺ than is free in one step (a hot, small volume used to overshoot to pH 13).

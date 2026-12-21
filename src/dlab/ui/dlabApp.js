@@ -929,6 +929,10 @@ export function initDynamicLab(host, opts = {}) {
     const open = host.classList.contains('dlab--show-side')
     if (warning && warning !== ui.lastWarning && !open && $('.dlab-toast').hidden) toast(warning, m.safety[0].kind === 'danger' ? 'danger' : 'warn')
     ui.lastWarning = warning
+    // A model limit (not a safety warning) is shown once, long enough to read; it stays under "Quan sát được".
+    const limit = m.results.find(e => e.text.startsWith('Giới hạn mô hình'))?.text
+    if (!limit) ui.lastLimit = undefined
+    else if (limit !== ui.lastLimit && (open || $('.dlab-toast').hidden)) { if (!open) toast(limit, 'info', 10000); ui.lastLimit = limit }
     if (open) ui.seenWarning = warning
     const unread = Boolean(warning) && !open && warning !== ui.seenWarning
     if (sideFab.hasAttribute('data-warn') !== unread) { // write only on change: this runs every few frames
@@ -1842,14 +1846,14 @@ export function initDynamicLab(host, opts = {}) {
       }))
   }
   let toastTimer = null
-  function toast(text, kind = 'info') {
+  function toast(text, kind = 'info', ms = 0) {
     const t = $('.dlab-toast')
     t.textContent = text
     t.dataset.kind = kind
     t.hidden = false
     t.setAttribute('role', kind === 'danger' ? 'alert' : 'status')
     clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => { t.hidden = true }, kind === 'danger' ? 7000 : 4500)
+    toastTimer = setTimeout(() => { t.hidden = true }, ms || (kind === 'danger' ? 7000 : 4500))
   }
   function announce(text) {
     live.textContent = ''

@@ -287,6 +287,17 @@ test('Na + water: floats, moves, shrinks to nothing, NaOH pH and heat', () => {
   near(D.pH, 14 + Math.log10(n / 0.1001), 0.03, 'pH')
   assert.ok(D.T > 25.3, `temperature rose: ${D.T}`)
 })
+test('Observation panel: a weak-acid model limit is a result, not a safety warning', () => {
+  const l = makeLab()
+  const C = l.put('beaker100', 300)
+  l.fill(C, 'ch3cooh', 30)
+  dropSolid(l, C, 'caco3', 1)
+  l.sim.runFor(5)
+  const m = observe(l.s())
+  assert.ok(m.results.some(e => /^Giới hạn mô hình: với axit yếu/.test(e.text)), 'the limit is listed under the observations')
+  assert.equal(m.safety.length, 0, 'and is not shown as a safety warning')
+})
+
 test('Observation panel: Na + water — happening, then a conclusion read from the real pH', () => {
   const l = makeLab()
   const D = l.put('dish', 300)
