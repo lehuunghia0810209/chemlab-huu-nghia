@@ -14,7 +14,11 @@ Nhánh `feature/visual-chemistry`, commit hình ảnh cuối `9df96f0`. Producti
 
 ## Còn nguyên từ bản nghiệm thu 7c705d3
 - Khóa an toàn Cl₂: nguồn điện ngắt khi điện phân dung dịch chứa Cl⁻ cho tới khi học sinh xác nhận; nạp file lưu giữa chừng sẽ tắt nguồn và phải xác nhận lại.
-- 10 giới hạn mô hình đã biết (audit tự do in `KNOWN`), gồm: Mg + H₂SO₄ thiếu khoảng 18 % H₂ trong ca audit (HSO₄⁻ không phản ứng tiếp) và CaCO₃ + CH₃COOH sủi rất chậm. **Hai ca này không có ghi chú riêng trong giao diện**; chỉ ghi chú chung "axit yếu chậm hơn thực tế" của thư viện phản ứng. Đã ghi ở báo cáo nghiệm thu.
+- 9 giới hạn mô hình đã biết (audit tự do in `KNOWN`), đã công bố trong báo cáo nghiệm thu.
+
+## Cổng khoa học cuối (commit sau `9df96f0`)
+- **Mg + H₂SO₄ đã sửa ở gốc:** engine dừng phản ứng khi [H⁺] tự do < 10⁻³ M, bỏ qua HSO₄⁻ (Ka2 = 0,01) còn dự trữ proton, nên H₂ thiếu. Nay phản ứng tiếp khi còn HSO₄⁻. Tính độc lập: n(H₂SO₄) = 0,25 M × 0,010 L = 2,50 mmol, Mg dư lấy cả hai proton → 2,50 mmol H₂; engine cho 2,495 mmol (lệch 0,2 %, trước đây 2,381 mmol khi hết phản ứng, lệch 4,8 %). Tốc độ là tốc độ giảng dạy tỉ lệ [H⁺] nên sau 240 s mới được 2,05 mmol; test chạy đủ thời gian.
+- **CaCO₃ + CH₃COOH:** engine có tạo CO₂ đúng hợp thức, chỉ chậm vì tốc độ chỉ tính theo [H⁺] (khoảng 13 % CaCO₃ sau 2 giờ mô phỏng). Không phải lỗi animation. Không có cơ sở số liệu để đổi hằng số tốc độ, nên giữ giới hạn và hiện cảnh báo trong nhật ký thí nghiệm: "Giới hạn mô hình: với axit yếu (CH₃COOH) tốc độ chỉ tính theo [H⁺]…".
 
 ## Giới hạn hình ảnh
 - Cốc/bình đơn và buret ở chế độ "Vừa khung" vẫn nhỏ; dùng "Nhìn vật chọn". Siết khung hơn làm hỏng kéo và rót 3D nên không làm.

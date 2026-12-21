@@ -366,7 +366,7 @@ let seedCounter = 100
 // Limitations of the teaching model, confirmed by hand. They print KNOWN with the measured failure and
 // are listed in the report; any other failure still fails the run.
 const KNOWN = new Set(['weak-acid-weak-base-heat', 'small-volume-weak-neutralisation-note', 'outside-model-cu-in-ag-ammine',
-  'outside-model-daniell-cu-scn', 'mg-h2so4-excess-metal', 'caco3-hcl-and-ch3cooh', 'outside-model-nahco3-heat-decomp',
+  'outside-model-daniell-cu-scn', 'caco3-hcl-and-ch3cooh', 'outside-model-nahco3-heat-decomp',
   'boil-dry-nh4cl-conservation', 'boil-dry-redissolve-residue', 'hot-water-pH-vs-T', 'outside-model-kmno4-acid-ethanol', 'outside-model-oil-naoh-heat-saponification'])
 let knownCount = 0
 
@@ -2096,15 +2096,32 @@ audit('gas-evolution', 'mg-hcl-excess-metal-limiting-acid', seed => {
   return `H2=${(b.s().gas.H2 * 1e3).toFixed(3)} mmol, Mg left=${b.obj(solid.id).massG.toFixed(3)} g`
 })
 
-// Suspected scientific bug P1: HSO4- (Ka2 = 0.01) is ignored by acid-attack floor (`hConc < 1e-3`), leaving ~4.8% H+ unreacted!
+// Fixed: HSO4- (Ka2 = 0.01) used to be ignored by the acid-attack floor (`hConc < 1e-3`), leaving ~4.8% of the H2 unmade.
+// Independent calculation: n(H2SO4) = 0.25 mol/L x 0.010 L = 2.50 mmol; excess Mg takes both protons, so n(H2) = 2.50 mmol.
+// The rate is a teaching rate (proportional to [H+]); the run is long enough for the acid to be used up (7200 s: 0.2 % left).
 audit('gas-evolution', 'mg-h2so4-excess-metal', seed => {
   const b = createBench(seed)
   const A = b.put('beaker100', 200); b.fill(A, 'h2so4', 10) // 2.5 mmol H2SO4 = 5.0 mmol H+ -> 2.50 mmol H2
   b.dropSolid(A, 'mg', 0.1) // 4.11 mmol Mg (excess)
-  b.sim.runFor(240)
+  b.sim.runFor(7200)
   verifyInvariants(b)
   rel(b.s().gas.H2, 2.5e-3, 0.015, 'H2 from 10 mL 0.25 M H2SO4 + excess Mg (HSO4- must react too)')
   return `H2=${(b.s().gas.H2 * 1e3).toFixed(3)} mmol`
+})
+
+// CaCO3 + CH3COOH: the engine does release CO2 (stoichiometric), only slowly, because the rate sees [H+] alone. The model
+// limit is announced in the log; the final amount is exact. 25 s of the KNOWN case above is therefore too short to see it.
+audit('gas-evolution', 'caco3-ch3cooh-slow-rate-is-announced', seed => {
+  const b = createBench(seed)
+  const C = b.put('beaker100', 500); b.fill(C, 'ch3cooh', 30)
+  const sC = b.dropSolid(C, 'caco3', 0.1).solid
+  b.sim.runFor(7200)
+  const gC = b.desc(C.id).gasReleased.CO2
+  assert.ok(b.hasLog(/Giới hạn mô hình: với axit yếu/), 'weak-acid rate limit is announced in the log')
+  rel(gC, (0.1 - b.obj(sC.id).massG) / MM.CaCO3, 1e-3, 'CO2 = Δn(CaCO3)')
+  assert.ok(gC > 1e-4, `CO2 reaches ${gC} mol`) // slow by design: ~13 % of the CaCO3 after 2 h, versus seconds with HCl
+  verifyInvariants(b)
+  return `CO2=${(gC * 1e3).toFixed(3)} mmol of ${(0.1 / MM.CaCO3 * 1e3).toFixed(3)} mmol CaCO3`
 })
 
 audit('gas-evolution', 'na-water-floating-and-stoichiometry', seed => {
